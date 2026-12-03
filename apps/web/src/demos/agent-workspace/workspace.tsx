@@ -10,6 +10,7 @@ import type {
 
 export type PageId =
   | 'home'
+  | 'employee'
   | 'chat'
   | 'history'
   | 'documents'

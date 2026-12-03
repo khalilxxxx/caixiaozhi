@@ -1,0 +1,33 @@
+.agent-first .sidebar .employee-entry {
+  flex: none;
+  min-height: 40px;
+  gap: 9px;
+  margin-bottom: 6px;
+  padding: 7px 11px;
+  color: var(--enterprise-ink);
+  font-weight: 600;
+}
+
+.agent-first .employee-entry img {
+  display: block;
+  flex: none;
+}
+
+.agent-first.mode-operations .sidebar .employee-entry {
+  width: 40px;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.agent-first .workspace-page[data-page='employee'] .help-trigger {
+  position: static;
+  inset: auto;
+  z-index: auto;
+  white-space: nowrap;
+}
+
+.agent-first.sidebar-collapsed
+  .workspace-page[data-page='employee']
+  :is(.emp-header, .fin-top, .hik-header) {
+  padding-inline-start: 68px;
+}

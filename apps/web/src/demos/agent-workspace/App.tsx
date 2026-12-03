@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type SetStateAction } from 'react';
 import {
   api as runtimeApi,
   acceptWorkspace,
@@ -13,6 +13,7 @@ import {
   type WorkspaceSnapshot,
 } from './runtime-client';
 import './runtime.css';
+import './employee-entry.css';
 import {
   rememberComposerDraft,
   readComposerDraft,
@@ -114,6 +115,7 @@ import {
   RenamePanel,
 } from './Supporting';
 
+const EmployeeWorkspace = lazy(() => import('./employee/EmployeeWorkspace'));
 const uid = () => crypto.randomUUID();
 const initial: WorkspaceState = { data: {}, tasks: [], activeTask: null };
 function BrandWordmark() {
@@ -145,6 +147,7 @@ function homeDraft(): {
 }
 const pageTitles: Record<PageId, string> = {
   home: '新会话',
+  employee: '你的小智',
   chat: '会话',
   history: '全部对话',
   documents: '单据进展',
@@ -204,6 +207,7 @@ export default function App() {
     [page, setPage] = useState<PageId>(readPage),
     [mode, setModeState] = useState<Mode>(readMode),
     [panel, setPanel] = useState<PanelSpec | null>(() => {
+      if (readPage() === 'employee') return null;
       const id = new URLSearchParams(location.search).get('review-document');
       if (new URLSearchParams(location.search).has('review-layout') || (readPage() === 'todos' && id)) {
         return readPage() === 'todos' && id ? { kind: 'audit', id, title: '待办单据' } : null;
@@ -477,8 +481,10 @@ export default function App() {
   }, [page, notificationsOpen]);
   useEffect(() => {
     const hash = () => {
+      const next = readPage();
+      if (next === 'employee') setPanel(null);
       setNotificationsOpen(false);
-      setPage(readPage());
+      setPage(next);
     };
     window.addEventListener('hashchange', hash);
     return () => window.removeEventListener('hashchange', hash);
@@ -551,7 +557,7 @@ export default function App() {
           state: 'offline',
           message: (error as Error).message,
         });
-        notify((error as Error).message);
+        if (readPage() !== 'employee') notify((error as Error).message);
       }
     }
   }
@@ -1629,6 +1635,7 @@ export default function App() {
       </button>
     );
   }
+  const employeeCurrent = !notificationsOpen && (page === 'employee' || page === 'schedules');
   const browsingDirectory = !notificationsOpen && (
     panel?.kind === 'apps' ||
     (apps.some((app) => app.id === page) && !workspaceApps.includes(page) && !frequentApps.includes(page))
@@ -1705,6 +1712,20 @@ export default function App() {
               </button>
             )}
           </div>
+          <button
+            type="button"
+            className={`nav-item employee-entry ${employeeCurrent ? 'active' : ''}`}
+            title="你的小智"
+            aria-label="你的小智"
+            aria-current={employeeCurrent ? (page === 'employee' ? 'page' : 'location') : undefined}
+            onClick={() => {
+              navigate('employee');
+              closePanel();
+            }}
+          >
+            <img src="/agent-assets/xiaozhi-employee.svg" width={24} height={24} alt="" />
+            <span>你的小智</span>
+          </button>
           <button
             type="button"
             className="new-task new-chat-trigger"
@@ -1864,8 +1885,12 @@ export default function App() {
               }}
             />
           )}
-          <div className="workspace-page" hidden={notificationsOpen}>
-          {!ready ? (
+          <div className="workspace-page" data-page={page} hidden={notificationsOpen}>
+          {page === 'employee' ? (
+            <Suspense fallback={<div className="runtime-loading" role="status">正在打开你的小智…</div>}>
+              <EmployeeWorkspace onSchedules={() => navigate('schedules')} />
+            </Suspense>
+          ) : !ready ? (
             <div className="runtime-loading">
               <Empty
                 title={
@@ -2033,7 +2058,7 @@ export default function App() {
           )}
           </div>
         </main>
-        {!notificationsOpen && !chatVisible && (!panel || inlinePanel) && !helpInPanelHeader && !isWorkDossier && (
+        {page !== 'employee' && !notificationsOpen && !chatVisible && (!panel || inlinePanel) && !helpInPanelHeader && !isWorkDossier && (
           <ContextHelp
             skillsContext={
               page === 'skills' || page === 'light-apps' ||

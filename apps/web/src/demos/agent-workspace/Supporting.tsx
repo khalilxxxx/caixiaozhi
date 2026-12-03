@@ -16,12 +16,11 @@ export const apps: { id: PageId; label: string; icon: string; keywords?: string[
   { id: 'rules', label: '规则中心', icon: 'shield' },
   { id: 'skills', label: '能力中心', icon: 'spark' },
   { id: 'light-apps', label: '轻应用', icon: 'layout' },
-  { id: 'schedules', label: '自动化', icon: 'clock', keywords: ['定时任务', '定时预审'] },
   { id: 'todos', label: '我的工作', icon: 'tasks' },
   { id: 'knowledge', label: '制度知识', icon: 'book' },
   { id: 'files', label: '材料与文件', icon: 'folder' },
 ];
-export const workspaceApps: PageId[] = ['skills', 'light-apps', 'schedules'];
+export const workspaceApps: PageId[] = ['skills', 'light-apps'];
 export const frequentAppStorageKey = 'cx.agent.frequent-apps';
 const defaultFrequentApps: PageId[] = ['todos', 'rules', 'analysis'];
 const configurableApps = apps.filter((app) => !workspaceApps.includes(app.id));
@@ -285,7 +284,7 @@ export function AppsPanel({ frequentApps, onSaveFrequentApps }: {
   }
   const groups = [
     { label: '业务应用', ids: ['todos', 'submission', 'documents', 'analysis'] },
-    { label: '能力与资料', ids: ['rules', 'skills', 'light-apps', 'schedules', 'knowledge', 'files'] },
+    { label: '能力与资料', ids: ['rules', 'skills', 'light-apps', 'knowledge', 'files'] },
   ];
   const term = query.trim();
   const matches = apps.filter((app) => app.label.includes(term) || app.keywords?.some(word => word.includes(term)));
@@ -560,6 +559,18 @@ export function NotificationsPanel() {
 export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skillsContext?: boolean; onClose?: () => void; toolPanel?: { kind: string | null; toolId?: string } } = {}) {
   const area = catalogArea(location.hash);
   if (skillsContext || area) return <SkillsGuide area={area || 'skills'} onClose={onClose} toolPanel={toolPanel} />;
+  if (location.hash.split('?')[0] === '#employee') return (
+    <>
+      <section className="help-section">
+        <h3>与小智对话</h3>
+        <p>在会话里交代事项，或打开小智发来的事项查看材料、处理建议和待确认的操作。</p>
+      </section>
+      <section className="help-section">
+        <h3>管理小智</h3>
+        <p>打开「管理小智」查看职责、计划、个人记忆和授权。已有自动化任务及执行记录可从「查看定时任务」进入。</p>
+      </section>
+    </>
+  );
   if (location.hash.split('?')[0] === '#schedules') return <>
     <section className="help-section">
       <h3>执行时间</h3>
@@ -663,7 +674,7 @@ export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skill
       <section className="help-section">
         <h3>会话与应用</h3>
         <p>
-          在「能力中心」选择会话技能、专家团和连接器，在「轻应用」打开独立应用，在「自动化」管理定时任务。打开「全部工具」可配置侧栏的常用应用。从「最近会话」继续处理已有事项。
+          在「能力中心」选择会话技能、专家团和连接器，在「轻应用」打开独立应用。进入「你的小智」后，从「管理小智」查看定时任务。打开「全部工具」可配置侧栏的常用应用。从「最近会话」继续处理已有事项。
         </p>
       </section>
       <section className="help-section">

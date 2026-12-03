@@ -41,12 +41,36 @@ const path = require('node:path');
     });
     await page.goto('/agent.html#home');
     const nav = page.getByRole('navigation', { name: '应用导航' });
-    await expect(nav.getByRole('group', { name: '工作区' }).getByRole('button')).toHaveText(['能力中心', '轻应用', '自动化']);
+    await expect(nav.getByRole('group', { name: '工作区' }).getByRole('button')).toHaveText(['能力中心', '轻应用']);
     await expect(nav.getByRole('group', { name: '常用应用' }).getByRole('button')).toHaveText(['我的工作', '规则中心', '数据分析', '全部工具']);
-    const automation = nav.getByRole('button', { name: '自动化', exact: true });
-    await automation.click();
+    await nav.getByRole('button', { name: '全部工具', exact: true }).click();
+    const directory = page.getByRole('dialog', { name: '全部工具' });
+    await directory.getByRole('button', { name: '配置常用应用' }).click();
+    await expect(directory.getByRole('checkbox', { name: '自动化', exact: true })).toHaveCount(0);
+    await directory.getByRole('button', { name: '取消', exact: true }).click();
+    await page.keyboard.press('Escape');
+    await expect(directory).toHaveCount(0);
+    const employee = page.locator('#workspace-navigation').getByRole('button', { name: '你的小智', exact: true });
+    async function openAutomation() {
+      await employee.click();
+      await expect(page).toHaveURL(/#employee$/);
+      if (page.viewportSize().width > 640)
+        await expect(employee).toHaveAttribute('aria-current', 'page');
+      await page.getByRole('button', { name: '管理小智', exact: true }).click();
+      await expect(page).toHaveURL(/#employee\?view=settings$/);
+      await page.getByRole('button', { name: '查看定时任务', exact: true }).click();
+    }
+    await openAutomation();
     await expect(page).toHaveURL(/#schedules$/);
-    await expect(automation).toHaveAttribute('aria-current', 'page');
+    await expect(employee).toHaveAttribute('aria-current', 'location');
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: '管理小智', exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(page.getByRole('button', { name: '管理小智', exact: true })).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/#employee\?view=settings$/);
+    await page.goForward();
+    await expect(page).toHaveURL(/#schedules$/);
     const banner = page.locator('header.catalog-heading[data-catalog="schedules"]');
     await expect(banner.getByRole('heading', { name: '自动化', level: 1, exact: true })).toBeVisible();
 
@@ -125,7 +149,7 @@ const path = require('node:path');
     await expect(page.locator('.chat-page')).toContainText('已预审');
 
     await page.goto('/agent.html#schedules');
-    await expect(automation).toHaveAttribute('aria-current', 'page');
+    await expect(employee).toHaveAttribute('aria-current', 'location');
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.getByLabel('搜索定时任务').fill(taskName);
     await expect(page.locator('.schedule-item')).toHaveCount(1);
@@ -145,7 +169,7 @@ const path = require('node:path');
         await page.goto('/agent.html#home');
         const openNavigation = page.getByRole('button', { name: '打开导航' });
         await openNavigation.click();
-        await automation.click();
+        await openAutomation();
         await expect(openNavigation).toHaveAttribute('aria-expanded', 'false');
       }
       await expect(page.getByRole('heading', { name: '自动化', level: 1 })).toBeVisible();
