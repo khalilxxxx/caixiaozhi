@@ -7,9 +7,10 @@ import {
   type Execution, type Frequency, type ScheduledTask, type ScheduleForm,
 } from './schedule-model';
 import { ScheduleDetailDrawer, type ScheduleDetailTab } from './ScheduleDetailDrawer';
+import { ConfirmDialog } from './DigitalEmployeeDialogs';
 import './schedules.css';
 
-function ScheduleEditor({ item, onClose, onSaved }: {
+export function ScheduleEditor({ item, onClose, onSaved }: {
   item: ScheduledTask | null;
   onClose: () => void;
   onSaved: () => void;
@@ -23,6 +24,7 @@ function ScheduleEditor({ item, onClose, onSaved }: {
   const [form, setForm] = useState(initial.current);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const changed = JSON.stringify(form) !== JSON.stringify(initial.current);
   const set = <K extends keyof ScheduleForm>(key: K, value: ScheduleForm[K]) => setForm(previous => ({ ...previous, [key]: value }));
   useEffect(() => {
@@ -37,7 +39,12 @@ function ScheduleEditor({ item, onClose, onSaved }: {
     return () => window.removeEventListener('beforeunload', warn);
   }, [changed]);
   const close = () => {
-    if (!saving && (!changed || window.confirm('有未保存的修改，确定放弃吗？'))) onClose();
+    if (saving) return;
+    if (!changed) {
+      onClose();
+      return;
+    }
+    setConfirmDiscard(true);
   };
   return <dialog className="schedule-editor" ref={ref} aria-labelledby="schedule-editor-title" onCancel={event => { event.preventDefault(); close(); }}>
     <form onSubmit={async event => {
@@ -51,10 +58,10 @@ function ScheduleEditor({ item, onClose, onSaved }: {
       } catch (cause) { setError(errorText(cause)); }
       finally { setSaving(false); }
     }}>
-      <header><h2 id="schedule-editor-title">{item ? '编辑定时任务' : '新建定时任务'}</h2><button type="button" className="icon-btn" aria-label="关闭" disabled={saving} onClick={close}><Icon name="close" /></button></header>
+      <header><h2 id="schedule-editor-title">{item ? '编辑定时计划' : '新建定时计划'}</h2><button type="button" className="icon-btn" aria-label="关闭" disabled={saving} onClick={close}><Icon name="close" /></button></header>
       <div className="schedule-form-body">
-        <Field label="任务名称"><input autoFocus required maxLength={60} value={form.name} placeholder="例如：每天整理我的工作" onChange={e => set('name', e.target.value)} /></Field>
-        <Field label="任务类型"><select value={form.kind} onChange={e => set('kind', e.target.value as ScheduleForm['kind'])}><option value="audit">整理我的工作</option><option value="agent">自定义 Agent 任务</option></select></Field>
+        <Field label="计划名称"><input autoFocus required maxLength={60} value={form.name} placeholder="例如：每天整理我的工作" onChange={e => set('name', e.target.value)} /></Field>
+        <Field label="执行类型"><select value={form.kind} onChange={e => set('kind', e.target.value as ScheduleForm['kind'])}><option value="audit">整理我的工作</option><option value="agent">自定义 Agent 任务</option></select></Field>
         {form.kind === 'agent' ? <Field label="执行内容"><textarea required maxLength={4000} rows={4} value={form.prompt} placeholder="例如：查询待我处理的差旅申请，汇总超标事项和需要补充的材料" onChange={e => set('prompt', e.target.value)} /></Field> : <div className="schedule-action-summary"><Icon name="tasks" size={18} /><span>预审待本人审核的单据，汇总需关注和待核实事项。</span></div>}
         <div className="schedule-form-grid">
           <Field label="执行频率"><select value={form.frequency} onChange={e => set('frequency', e.target.value as Frequency)}><option value="daily">每天</option><option value="weekdays">工作日（周一至周五）</option><option value="weekly">每周</option><option value="once">仅一次</option></select></Field>
@@ -62,12 +69,26 @@ function ScheduleEditor({ item, onClose, onSaved }: {
         </div>
         {form.frequency === 'weekly' && <fieldset className="schedule-weekdays"><legend>执行日</legend>{weekdays.map((day, index) => <label key={day}><input type="checkbox" checked={form.weekdays.includes(index + 1)} onChange={e => set('weekdays', e.target.checked ? [...form.weekdays, index + 1].sort() : form.weekdays.filter(value => value !== index + 1))} /><span>{day}</span></label>)}</fieldset>}
         {form.frequency === 'once' && <Field label="执行日期 · 北京时间"><input type="date" required value={form.date} onChange={e => set('date', e.target.value)} /></Field>}
-        <label className="schedule-enabled"><input type="checkbox" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} />启用此任务</label>
+        <label className="schedule-enabled"><input type="checkbox" checked={form.enabled} onChange={e => set('enabled', e.target.checked)} />启用此计划</label>
         <p className="schedule-form-note">超过计划时间 15 分钟的任务将跳过本次执行。</p>
         {error && <p className="schedule-error" role="alert">{error}</p>}
       </div>
-      <footer><Button disabled={saving} onClick={close}>取消</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存任务'}</Button></footer>
+      <footer><Button disabled={saving} onClick={close}>取消</Button><Button type="submit" variant="primary" disabled={saving}>{saving ? '保存中…' : '保存计划'}</Button></footer>
     </form>
+    {confirmDiscard && (
+      <ConfirmDialog
+        title="放弃未保存的修改？"
+        description="当前修改尚未保存，关闭后不会保留。"
+        confirmLabel="放弃修改"
+        cancelLabel="继续编辑"
+        danger
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          onClose();
+        }}
+      />
+    )}
   </dialog>;
 }
 

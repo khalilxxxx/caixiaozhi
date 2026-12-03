@@ -54,6 +54,7 @@ import {
   beginSubmissionAttempt, clearSubmissionAttempt, recordSubmissionReceipt,
   submitWasRejected, useSubmissionAttempt, type SubmissionAttempt,
 } from './submission-attempt';
+import { buildDelegateExpenseDraft } from './digital-employee-model';
 
 export { submissionLabels } from './submission-model.js';
 
@@ -903,7 +904,8 @@ export function SubmissionPage() {
 export function SubmissionPanel({ panel }: { panel: PanelSpec }) {
   const workspace = useWorkspace();
   const id = resolveDraftId(panel.id);
-  if (!readSubmissionState(workspace.state.data).drafts[id])
+  const delegateDraft = buildDelegateExpenseDraft(id)?.draft;
+  if (!readSubmissionState(workspace.state.data).drafts[id] && !delegateDraft)
     return <Empty title="单据不存在">请从我的单据重新选择。</Empty>;
   return <ExistingSubmissionPanel key={id} panel={panel} />;
 }
@@ -912,7 +914,9 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
   const workspace = useWorkspace();
   const [state, setState] = useSubmissionData();
   const id = resolveDraftId(panel.id);
-  const saved = state.drafts[id]!;
+  const delegateBuilt = buildDelegateExpenseDraft(id);
+  const saved = state.drafts[id] ?? delegateBuilt!.draft;
+  const delegateNotice = panel.data?.delegateNotice ?? delegateBuilt?.notice;
   const draft = state.edits[id] ?? saved;
   const expenseForm = getDraftType(saved) !== 'travel';
   const panelClass = expenseForm
@@ -1605,6 +1609,12 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
   return (
     <div className={panelClass}>
       {!expenseForm && <SubmissionStages stage={0} />}
+      {delegateNotice && (
+        <div className="de-submission-banner" role="status">
+          <Icon name="delegate" size={16} />
+          <span>{String(delegateNotice)}</span>
+        </div>
+      )}
       {pendingImport && !editingExpense ? (
         <div className="rs-import-notice">
           <div>

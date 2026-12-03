@@ -15,6 +15,7 @@ import type { WorkReview } from './WorkRuleDetails';
 import { workDocumentHref } from './work-document-link';
 import { ReviewLayoutBody } from '../approval-assistant/ReviewLayoutBody';
 import { WorkApprovalAction } from './WorkApprovalAction';
+import { useDigitalEmployeeStore } from './digital-employee-model';
 import './work-inbox.css';
 
 const mascot = '/agent-assets/mascot-exploration-20261117/c-review.png';
@@ -260,7 +261,29 @@ function WorkDossier({
   fromInbox?: boolean;
 }) {
   const w = useWorkspace();
-  const result = summarizeWorkReview(doc, doc.decisionReview ?? readAuditReview(doc, state));
+  const de = useDigitalEmployeeStore();
+  const collab = de.collaborations.find((item) => item.workDocumentId === doc.id);
+  const effectiveDoc = useMemo<WorkDocument>(() => {
+    if (!collab || collab.returnedAttachments.length === 0) return doc;
+    const existingNames = new Set((doc.files ?? []).map((f) => f.name));
+    const extras = collab.returnedAttachments
+      .filter((f) => !existingNames.has(f.name))
+      .map((f, index) => ({
+        id: `${collab.id}-returned-${index}`,
+        name: f.name,
+        type: f.name.endsWith('.pdf') ? 'application/pdf' : 'text/plain',
+        size: 102400,
+      }));
+    if (extras.length === 0) return doc;
+    return {
+      ...doc,
+      files: [...(doc.files ?? []), ...extras],
+    };
+  }, [doc, collab]);
+  const result = summarizeWorkReview(
+    effectiveDoc,
+    effectiveDoc.decisionReview ?? readAuditReview(effectiveDoc, state),
+  );
   return (
     <div className="wi-dossier" data-review-layout="split">
       {!fromInbox && (
@@ -272,13 +295,45 @@ function WorkDossier({
           <Icon name="back" size={14} />返回待办清单
         </button>
       )}
-      <ReviewLayoutBody sample={{ doc, result }} note={state.notes?.[doc.id]} />
+      {collab && collab.status === 'returned_rereviewed' && collab.afterReview && (
+        <div className="de-audit-collab-banner is-resolved" role="status">
+          <div className="de-audit-collab-head">
+            <Icon name="check" size={16} />
+            <strong>
+              补料协同重审已更新 · {collab.beforeReview.score} → {collab.afterReview.score} 分（{collab.afterReview.statusLabel}）
+            </strong>
+          </div>
+          <p>{collab.afterReview.conclusion}</p>
+          <div className="de-audit-collab-files">
+            {collab.returnedAttachments.map((file) => (
+              <span key={file.name} className="de-mini-tag">
+                <Icon name="file" size={12} /> {file.name}
+              </span>
+            ))}
+          </div>
+          <small>
+            补料回传与重审结果为本地协同记录，已同步附入下方单据附件；最终审批决定请由本人核对原件后确认。
+          </small>
+        </div>
+      )}
+      {collab && collab.status === 'sent_waiting' && (
+        <div className="de-audit-collab-banner is-waiting" role="status">
+          <div className="de-audit-collab-head">
+            <Icon name="clock" size={15} />
+            <strong>
+              已向 {collab.applicantName} 发起补料协同，等待回传缺失材料
+            </strong>
+          </div>
+          <small>待补项：{collab.missingItems.join('；')}</small>
+        </div>
+      )}
+      <ReviewLayoutBody sample={{ doc: effectiveDoc, result }} note={state.notes?.[doc.id]} />
       <footer className="wi-footer">
-        <Button variant="secondary" icon="chat" onClick={() => w.discussAuditDocument(doc)}>
+        <Button variant="secondary" icon="chat" onClick={() => w.discussAuditDocument(effectiveDoc)}>
           加入对话
         </Button>
         <a
-          href={workDocumentHref(doc)}
+          href={workDocumentHref(effectiveDoc)}
           target="_blank"
           rel="noopener noreferrer"
           className="btn secondary"
@@ -286,7 +341,7 @@ function WorkDossier({
           <Icon name="external" size={15} />
           查看单据
         </a>
-        <WorkApprovalAction document={doc} />
+        <WorkApprovalAction document={effectiveDoc} />
       </footer>
     </div>
   );

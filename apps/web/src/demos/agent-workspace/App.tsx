@@ -78,7 +78,10 @@ import {
   DigitalEmployeePage,
   type ExternalDigitalEmployeeDrawer,
 } from './DigitalEmployeePage';
-import { useDigitalEmployeeStore } from './digital-employee-model';
+import {
+  buildDelegateExpenseDraft,
+  useDigitalEmployeeStore,
+} from './digital-employee-model';
 import { TranslationPanel } from './TranslationPanel';
 import { SkillArtifactPanel } from './SkillArtifactPanel';
 import { Composer, Home, ChatPage } from './Chat';
@@ -87,7 +90,12 @@ import { RulesPage, RulesPanel } from './RulesSubmission';
 import { AuditPanel } from './WorkInbox';
 import { findWorkDocument, workDocumentTitle, type WorkDocument } from './work-document-model';
 import { WorkDocumentIcon } from './WorkDocumentIcon';
-import { SubmissionPage, SubmissionPanel } from './SubmissionWorkspace';
+import {
+  readSubmissionState,
+  SUBMISSIONS_KEY,
+  SubmissionPage,
+  SubmissionPanel,
+} from './SubmissionWorkspace';
 import {
   DocumentsPage,
   FilesPage,
@@ -712,6 +720,11 @@ export default function App() {
   }
   function notify(text: string) {
     setToast(text);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('caixiaozhi-toast', { detail: { text } }),
+      );
+    }
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(''), 3300);
   }
@@ -794,7 +807,31 @@ export default function App() {
         tab === 'overview' ? 'digital-employee' : `digital-employee?tab=${tab}`,
       );
       if (targetKind === 'submission') {
-        openPanel({ kind: 'submission', id: targetId, title: '差旅报销草稿' });
+        const built = buildDelegateExpenseDraft(targetId);
+        if (built) {
+          setState((current) => {
+            const sub = readSubmissionState(current.data);
+            if (sub.drafts[built.draft.id]) return current;
+            return {
+              ...current,
+              data: {
+                ...current.data,
+                [SUBMISSIONS_KEY]: {
+                  ...sub,
+                  drafts: { ...sub.drafts, [built.draft.id]: built.draft },
+                },
+              },
+            };
+          });
+          openPanel({
+            kind: 'submission',
+            id: built.draft.id,
+            title: built.draft.title,
+            data: { view: 'edit', delegateNotice: built.notice },
+          });
+        } else {
+          openPanel({ kind: 'submission', id: targetId, title: '差旅报销草稿' });
+        }
       } else if (targetKind === 'audit') {
         openPanel({ kind: 'audit', id: targetId, title: '待办单据' });
       } else {
@@ -2093,15 +2130,21 @@ export default function App() {
           )}
           </div>
         </main>
-        {!notificationsOpen && !chatVisible && (!panel || inlinePanel) && !helpInPanelHeader && !isWorkDossier && (
-          <ContextHelp
-            skillsContext={
-              page === 'skills' || page === 'light-apps' ||
-              panel?.kind === 'skill' ||
-              panel?.kind === 'governance'
-            }
-          />
-        )}
+        {!notificationsOpen &&
+          !chatVisible &&
+          page !== 'digital-employee' &&
+          page !== 'schedules' &&
+          (!panel || inlinePanel) &&
+          !helpInPanelHeader &&
+          !isWorkDossier && (
+            <ContextHelp
+              skillsContext={
+                page === 'skills' || page === 'light-apps' ||
+                panel?.kind === 'skill' ||
+                panel?.kind === 'governance'
+              }
+            />
+          )}
         <dialog
           ref={dialog}
           className={`detail-dialog${skillReader ? ' skill-reader-dialog' : ''}${submissionSurface ? ' submission-dialog' : ''}${panel?.kind === 'report' ? ' report-dialog' : ''}${panel?.kind === 'analysis' ? ' analysis-dialog' : ''}${panel?.kind === 'translation' ? ' translation-dialog' : ''}${panel?.kind === 'governance' ? ' governance-dialog' : ''}`}
