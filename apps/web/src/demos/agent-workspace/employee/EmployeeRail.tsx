@@ -1,60 +1,46 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
-import { Icon } from '../ui';
+import { useState } from 'react';
+import { Badge, Button, Icon } from '../ui';
+import { EmployeeMatterMark } from './EmployeeMatterMark';
 import type { MatterId } from './employee-model';
 import {
   queueCounts,
-  queueGroups,
-  readEmployeeQueue,
-  subscribeEmployeeQueue,
-  type QueueFilter,
+  queueStatusTone,
   type QueueGroup,
   type QueueItem,
 } from './employee-queue';
 import './employee-rail.css';
 
 interface Props {
-  autoReply: boolean;
+  items: QueueItem[];
+  autoCount: number;
+  todayCount: number;
+  onAuto: () => void;
   onOpen: (id: MatterId) => void;
   onSettings: () => void;
   onClose: () => void;
 }
 
+type QueueFilter = 'all' | QueueGroup;
+const queueGroups = {
+  todo: '待办理',
+  review: '待我确认',
+  following: '正在处理',
+  done: '最近已办',
+};
 const groups: QueueGroup[] = ['review', 'todo', 'following', 'done'];
 const filters: QueueFilter[] = ['all', ...groups];
 const filterNames = { all: '全部状态', ...queueGroups };
 
-function SourceIcon({ id }: { id: MatterId }) {
-  if (id === 'travel' || id === 'expense')
-    return (
-      <span
-        className={`er-source-icon er-finance-icon er-${id}`}
-        aria-hidden="true"
-      >
-        <Icon name={id === 'travel' ? 'plane' : 'wallet'} size={17} />
-      </span>
-    );
-  return (
-    <span className="er-source-icon er-hik-icon" title="HIKLINK">
-      <img src="/agent-assets/hiklink-icon.png" alt="HIKLINK" />
-    </span>
-  );
-}
-
 export function EmployeeRail({
-  autoReply,
+  items,
+  autoCount,
+  todayCount,
+  onAuto,
   onOpen,
   onSettings,
   onClose,
 }: Props) {
   const [filter, setFilter] = useState<QueueFilter>('all');
-  // The primitive snapshot is stable across saves that only affect the draft's body.
-  const snapshot = useCallback(
-    () => JSON.stringify(readEmployeeQueue(autoReply)),
-    [autoReply],
-  );
-  const items = JSON.parse(
-    useSyncExternalStore(subscribeEmployeeQueue, snapshot, snapshot),
-  ) as QueueItem[];
   const counts = queueCounts(items);
   const visibleGroups = groups.filter(
     (group) => counts[group] > 0 && (filter === 'all' || filter === group),
@@ -64,7 +50,7 @@ export function EmployeeRail({
       <header className="er-profile">
         <h2 className="er-sr-only">工作详情</h2>
         <button
-          className="er-close"
+          className="er-close icon-btn"
           type="button"
           aria-label="关闭工作详情"
           onClick={onClose}
@@ -80,17 +66,33 @@ export function EmployeeRail({
           <div className="er-profile-info">
             <div className="er-profile-name">
               <h3>你的小智</h3>
-              <span>本地样例</span>
+              <Badge>本地样例</Badge>
             </div>
             <p>吴侠的个人财务助理</p>
+            <small className="er-work-status">
+              {items.some((i) => i.status === '正在汇总明细')
+                ? '正在整理差旅报告'
+                : counts.review
+                  ? counts.review + ' 件待你确认'
+                  : counts.following
+                    ? counts.following + ' 件跟进中'
+                    : '暂无待确认事项'}
+            </small>
           </div>
         </div>
-        <button type="button" className="er-settings" onClick={onSettings}>
-          <Icon name="settings" size={15} />
+        <Button icon="settings" onClick={onSettings}>
           管理小智
-        </button>
+        </Button>
       </header>
       <div className="er-scroll">
+        <button type="button" className="er-digest" onClick={onAuto}>
+          <img src="/agent-assets/hiklink-icon.png" alt="" />
+          <span>HIKLINK 自动回复</span>
+          <small>
+            {todayCount ? '今日 ' + todayCount : '共 ' + autoCount} 条
+          </small>
+          <Icon name="chevron" size={13} />
+        </button>
         <section className="er-matters" aria-label="工作事项">
           <div className="er-list-heading">
             <h3>
@@ -135,20 +137,18 @@ export function EmployeeRail({
                           className="er-row"
                           onClick={() => onOpen(item.id)}
                         >
-                          <SourceIcon id={item.id} />
+                          <EmployeeMatterMark id={item.id} size="regular" />
                           <span className="er-row-text">
                             <strong>{item.title}</strong>
                             <span className="er-row-detail">
                               <span>{item.source}</span>
-                              <span
-                                className={`er-state er-state-${item.group}`}
-                              >
+                              <Badge tone={queueStatusTone(item)}>
                                 {item.status}
-                              </span>
+                              </Badge>
                             </span>
                           </span>
                           <span className="er-row-chevron">
-                            <Icon name="chevron" size={13} />
+                            <Icon name="chevron" size={15} />
                           </span>
                         </button>
                       </li>

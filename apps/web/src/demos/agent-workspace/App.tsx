@@ -30,6 +30,7 @@ import { boardReference } from './business-board-handoff';
 import type { BusinessBoardSnapshot } from './business-board-model';
 import { BusinessAnalysisCard, BusinessReportPanel } from './BusinessAnalysisResults';
 import { ContextHelp } from './ContextHelp';
+import { DetailPanelHeader } from './DetailPanelHeader';
 import { PublicFinancialsPanel, PublicFinancialReportPanel } from './PublicFinancials';
 import {
   readSkillDraftTarget,
@@ -75,7 +76,6 @@ import { CapabilityCenter } from './CapabilityCenter';
 import { CatalogHeading } from './CatalogHeading';
 import { catalogArea } from './skills-catalog-model';
 import { ConversationHistory } from './ConversationHistory';
-import { ScheduledTasksPage } from './ScheduledTasks';
 import { TranslationPanel } from './TranslationPanel';
 import { SkillArtifactPanel } from './SkillArtifactPanel';
 import { Composer, Home, ChatPage } from './Chat';
@@ -162,6 +162,14 @@ const pageTitles: Record<PageId, string> = {
   files: '材料与文件',
 };
 type Mode = 'assistant' | 'operations';
+function NewChatIcon() {
+  return (
+    <svg width={20} height={20} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      <path d="M8.16675 2.50127C8.53391 2.50127 8.83161 2.7992 8.83179 3.16631C8.83179 3.53358 8.53402 3.83135 8.16675 3.83135H5.83374C4.72836 3.83135 3.83197 4.72797 3.83179 5.8333V14.1663C3.83179 15.2718 4.72825 16.1683 5.83374 16.1683H14.1667C15.2722 16.1683 16.1687 15.2718 16.1687 14.1663V11.8333C16.1689 11.4662 16.4666 11.1683 16.8337 11.1683C17.2007 11.1684 17.4986 11.4663 17.4988 11.8333V14.1663C17.4988 16.0063 16.0068 17.4983 14.1667 17.4983H5.83374C3.99371 17.4983 2.50171 16.0063 2.50171 14.1663V5.8333C2.50189 3.99343 3.99382 2.50127 5.83374 2.50127H8.16675Z" />
+      <path className="new-chat-pen" fillRule="evenodd" clipRule="evenodd" d="M13.4265 3.10381C14.3857 2.15908 15.9276 2.16466 16.8796 3.11651C17.8339 4.07106 17.8372 5.61827 16.8865 6.57647L11.7244 11.7786C11.3005 12.2058 10.7622 12.5027 10.1746 12.6321L7.78784 13.1565C7.20661 13.2842 6.6889 12.766 6.81714 12.1849L7.34253 9.80498C7.47294 9.21426 7.77197 8.67391 8.20288 8.24932L13.4265 3.10381ZM15.9392 4.05694C15.5038 3.62172 14.7988 3.61907 14.3601 4.05108L9.13647 9.19659C8.88861 9.44077 8.71644 9.75138 8.64136 10.0911L8.28979 11.6849L9.88843 11.3333C10.2265 11.2588 10.5362 11.0878 10.78 10.8421L15.9421 5.63897C16.3769 5.20075 16.3756 4.49352 15.9392 4.05694Z" />
+    </svg>
+  );
+}
 function readMode(): Mode {
   return new URLSearchParams(location.search).get('mode') === 'operations'
     ? 'operations'
@@ -171,6 +179,7 @@ function readPage(): PageId {
   const area = catalogArea(location.hash);
   if (area) return area;
   const p = location.hash.slice(1).split('?')[0] as PageId;
+  if (p === 'schedules') return 'employee';
   return Object.hasOwn(pageTitles, p) ? p : 'home';
 }
 function makeTask(title = '新会话'): Task {
@@ -745,7 +754,7 @@ export default function App() {
   function navigate(next: PageId, hash: string = next) {
     if (next === 'skills' || next === 'light-apps') saveSkillDraftTarget(draftTaskId.current);
     else if (next !== 'home' && next !== 'chat') preserveHomeDraft();
-    setPage(next);
+    setPage(next === 'schedules' ? 'employee' : next);
     setNotificationsOpen(false);
     setMobileOpen(false);
     if (location.hash !== `#${hash}`) location.hash = hash;
@@ -1635,7 +1644,7 @@ export default function App() {
       </button>
     );
   }
-  const employeeCurrent = !notificationsOpen && (page === 'employee' || page === 'schedules');
+  const employeeCurrent = !notificationsOpen && page === 'employee';
   const browsingDirectory = !notificationsOpen && (
     panel?.kind === 'apps' ||
     (apps.some((app) => app.id === page) && !workspaceApps.includes(page) && !frequentApps.includes(page))
@@ -1644,8 +1653,11 @@ export default function App() {
   const helpInPanelHeader =
     submissionSurface || panel?.kind === 'document' || panel?.kind === 'report';
   const panelHeader = (
-    <header className="panel-header">
-      {workDoc ? (
+    <DetailPanelHeader
+      title={skillReader ? '技能详情' : panel?.title ?? ''}
+      help={helpInPanelHeader}
+      onClose={closePanel}
+      caption={workDoc ? (
         <div className="rl-caption">
           <WorkDocumentIcon doc={workDoc} />
           <div>
@@ -1661,14 +1673,8 @@ export default function App() {
             <small>{progressDoc.typeLabel} · {progressDoc.id}</small>
           </div>
         </div>
-      ) : <h2 id="panel-title" tabIndex={-1}>{skillReader ? '技能详情' : panel?.title}</h2>}
-      <div>
-        {helpInPanelHeader && <ContextHelp />}
-        <button className="icon-btn" aria-label="关闭详情" onClick={closePanel}>
-          <Icon name="close" size={18} />
-        </button>
-      </div>
-    </header>
+      ) : undefined}
+    />
   );
   return (
     <WorkspaceContext.Provider value={api}>
@@ -1714,19 +1720,19 @@ export default function App() {
           </div>
           <button
             type="button"
-            className="nav-item sidebar-shortcut new-chat-trigger"
+            className="new-task new-chat-trigger"
             onClick={newTask}
             title="新建会话"
           >
-            <Icon name="xiaozhi" size={20} />
+            <NewChatIcon />
             <span>新建会话</span>
           </button>
           <button
             type="button"
-            className={`nav-item sidebar-shortcut employee-entry ${employeeCurrent ? 'active' : ''}`}
+            className="employee-entry"
             title="你的小智"
             aria-label="你的小智"
-            aria-current={employeeCurrent ? (page === 'employee' ? 'page' : 'location') : undefined}
+            aria-current={employeeCurrent ? 'page' : undefined}
             onClick={() => {
               navigate('employee');
               closePanel();
@@ -1888,7 +1894,15 @@ export default function App() {
           <div className="workspace-page" data-page={page} hidden={notificationsOpen}>
           {page === 'employee' ? (
             <Suspense fallback={<div className="runtime-loading" role="status">正在打开你的小智…</div>}>
-              <EmployeeWorkspace onSchedules={() => navigate('schedules')} />
+              <EmployeeWorkspace
+                onOpenConversation={async (id) => {
+                  await flushWorkspace();
+                  const snapshot = await readWorkspace();
+                  if (!snapshot.state.tasks.some((task) => task.id === id))
+                    throw new Error('关联会话已不存在或不可查看。');
+                  selectTask(id);
+                }}
+              />
             </Suspense>
           ) : !ready ? (
             <div className="runtime-loading">
@@ -1918,7 +1932,7 @@ export default function App() {
                       title="新建会话"
                       onClick={newTask}
                     >
-                      <Icon name="xiaozhi" size={20} />
+                      <NewChatIcon />
                     </button>
                   </div>
                   <div className="rail-filter">
@@ -2004,7 +2018,7 @@ export default function App() {
             </div>
           ) : (
             <div className={`page-container${page === 'todos' ? ' work-inbox-page' : page === 'documents' ? ' document-progress-page' : ''}`}>
-              {page === 'skills' || page === 'light-apps' || page === 'schedules' ? (
+              {page === 'skills' || page === 'light-apps' ? (
                 <CatalogHeading area={page} />
               ) : page === 'documents' || page === 'analysis' ? null : (
                 <div className="page-heading">
@@ -2039,14 +2053,6 @@ export default function App() {
                 <CapabilityCenter />
               ) : page === 'light-apps' ? (
                 <SkillsPage area="light-apps" />
-              ) : page === 'schedules' ? (
-                <ScheduledTasksPage onOpenConversation={async (id) => {
-                  await flushWorkspace();
-                  const snapshot = await readWorkspace();
-                  if (!snapshot.state.tasks.some((task) => task.id === id))
-                    throw new Error('关联会话已不存在或不可查看。');
-                  selectTask(id);
-                }} />
               ) : page === 'todos' ? (
                 <AuditPanel
                   panel={{ kind: 'audit', id: 'batch', title: '我的工作' }}

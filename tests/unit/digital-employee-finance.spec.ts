@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   createFinance,
+  createFinanceMatter,
+  isFinanceId,
+  listFinanceIds,
+  applyFinanceInstruction,
+  readFinanceState,
+  writeFinanceState,
   financeMessage,
   financeTripDestination,
   financeMatterTitle,
+  financeSource,
   readFinanceDestination,
   financeStorageKey,
   editFinance,
@@ -55,6 +62,14 @@ describe('数字员工的差旅和报销事项', () => {
     expect(
       financeIssues(editFinance(state, { startDate: '2026-01-16' })),
     ).toHaveProperty('endDate');
+  });
+
+  it('另一个窗口修改并重新核对后，旧页面的确认不提交新金额', () => {
+    const opened = checkFinance(createFinance('travel'));
+    const changed = checkFinance(editFinance(opened, { amount: '3920' }));
+    const now = new Date('2026-12-03T10:00:00Z');
+    expect(confirmFinance(changed, now, opened.draft).receipt).toBeNull();
+    expect(confirmFinance(changed, now, changed.draft).receipt).not.toBeNull();
   });
 
   it('事项接收主对话的首条消息恰好一次，并可追问、修改草稿', () => {
@@ -155,6 +170,83 @@ describe('差旅事项归属与显式预算', () => {
     try {
       expect(readFinanceDestination('travel')).toBe('北京');
       expect(readFinanceDestination('expense')).toBe('上海');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe('独立财务事项实例', () => {
+  it('枚举稳定样例及真实注册的新建单据，草稿、凭证、协作、回执相互隔离', () => {
+    const rows = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      get length() {
+        return rows.size;
+      },
+      key: (i: number) => [...rows.keys()][i] ?? null,
+      getItem: (key: string) => rows.get(key) ?? null,
+      setItem: (key: string, value: string) => rows.set(key, value),
+    });
+    try {
+      const old = createFinance('expense');
+      const { kind: _legacyKind, ...legacy } = old;
+      rows.set(financeStorageKey('expense'), JSON.stringify(legacy));
+      expect(readFinanceState('expense')).toEqual(old);
+      expect(listFinanceIds()).toEqual(
+        expect.arrayContaining(['travel', 'expense', 'expense-hangzhou']),
+      );
+      expect(isFinanceId('expense-missing')).toBe(false);
+      const second = readFinanceState('expense-hangzhou');
+      expect(second).toMatchObject({
+        kind: 'expense',
+        step: 'review',
+        draft: { destination: '杭州', proof: { kind: 'sample' } },
+      });
+      expect(financeIssues(second)).toEqual({});
+      const added = createFinanceMatter('expense', '北京');
+      const again = createFinanceMatter('expense', '北京');
+      expect(new Set(listFinanceIds()).size).toBe(5);
+      expect(isFinanceId(added)).toBe(true);
+      expect(added).not.toBe(again);
+      expect(readFinanceState(added).draft).toMatchObject({
+        destination: '北京',
+        startDate: '',
+        amount: '',
+        proof: null,
+      });
+      const instruction = applyFinanceInstruction(
+        added,
+        '将住宿费改为888元',
+        'once-A',
+      );
+      expect(instruction).toContain('888.00');
+      applyFinanceInstruction(added, '把事由改为项目核对', 'once-B');
+      expect(
+        applyFinanceInstruction(added, '将住宿费改为888元', 'once-A'),
+      ).toBe(instruction);
+      const edited = readFinanceState(added);
+      expect(edited.messages.filter((m) => m.role === 'user')).toHaveLength(2);
+      expect(edited.draft.amount).toBe('888');
+      expect(readFinanceState(again).draft.amount).toBe('');
+      const sh = confirmFinance(
+        checkFinance(editFinance(old, { proof: sampleProof() })),
+      );
+      const hz = confirmFinance(
+        checkFinance(editFinance(second, { startDate: old.draft.startDate })),
+      );
+      expect(sh.receipt?.number).not.toBe(hz.receipt?.number);
+      writeFinanceState(hz);
+      expect(readFinanceState('expense').receipt).toBeNull();
+      expect(readFinanceState('expense-hangzhou').receipt).toEqual(hz.receipt);
+      expect(readFinanceState('expense').draft.proof).toBeNull();
+      expect(readFinanceState('expense-hangzhou').draft.proof).toEqual(
+        second.draft.proof,
+      );
+      const ended = createFinanceMatter('expense', '苏州', true);
+      expect(financeSource(readFinanceState(ended))).toBe(
+        '主对话 · 行程结束提醒',
+      );
+      expect(financeSource(readFinanceState(added))).toBe('用户主对话');
     } finally {
       vi.unstubAllGlobals();
     }

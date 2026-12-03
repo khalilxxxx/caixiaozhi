@@ -1,14 +1,15 @@
 .context-help-dialog {
   position: fixed;
-  inset: 24px 24px 24px auto;
+  inset: 0 0 0 auto;
   margin: 0;
   width: min(480px, calc(100vw - 48px));
   max-width: calc(100vw - 48px);
-  height: calc(100dvh - 48px);
-  max-height: calc(100dvh - 48px);
+  height: 100dvh;
+  max-height: 100dvh;
   padding: 0;
-  border: 1px solid var(--enterprise-line, #e6e5e3);
-  border-radius: 12px;
+  border: 0;
+  border-left: 1px solid var(--enterprise-line, #e6e5e3);
+  border-radius: 0;
   background: #fff;
   color: var(--enterprise-ink, #29292d);
   overflow: hidden;
@@ -124,11 +125,8 @@
 }
 @media (max-width: 600px) {
   .context-help-dialog {
-    inset: 12px;
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
-    height: calc(100dvh - 24px);
-    max-height: calc(100dvh - 24px);
   }
   .context-help-dialog > header {
     padding: 16px 18px;

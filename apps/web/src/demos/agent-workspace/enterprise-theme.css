@@ -1102,21 +1102,21 @@
 /* Unified conversation card tokens across all 6 card types (radius, border, hierarchy, compact vs wide width). */
 .agent-first .sc-card,
 .agent-first .sc-history,
-.agent-first .chat-page .result-card,
+.agent-first .result-card,
 .agent-first .question-pending-link,
 .agent-first .question-history {
   max-width: 640px;
   border-color: var(--enterprise-line);
 }
 .agent-first .sc-card,
-.agent-first .chat-page .result-card,
+.agent-first .result-card,
 .agent-first .pf-chat-card,
 .agent-first .ba-answer,
 .agent-first .ar-chat-card {
   border-radius: 14px;
   border-color: var(--enterprise-line);
 }
-.agent-first .chat-page .result-card {
+.agent-first .result-card {
   min-height: 76px;
 }
 .agent-first .pf-chat-card,

@@ -32,26 +32,27 @@ function browserStore() {
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('数字员工工作详情', () => {
-  it('初始六项有来源，未打开的原消息不记为已回复，计数来自分组', () => {
+  it('初始七项有来源，行程与咨询按各自阶段分组', () => {
     browserStore();
     const rows = readEmployeeQueue(true);
     expect(rows.map((r) => r.id).sort()).toEqual([
       'expense',
+      'expense-hangzhou',
       'payment',
       'policy',
       'report',
       'standard',
       'travel',
     ]);
-    expect(rows.find((r) => r.id === 'standard')?.status).toBe('待接待');
+    expect(rows.find((r) => r.id === 'standard')?.status).toBe('待对方补充');
     expect(rows.find((r) => r.id === 'report')?.status).toBe('待回传');
     expect(rows.find((r) => r.id === 'payment')?.status).toBe('待转交');
     expect(rows.find((r) => r.id === 'expense')?.status).toBe('待补凭证');
     const counts = queueCounts(rows);
-    expect(counts.all).toBe(6);
+    expect(counts.all).toBe(7);
     expect(counts.done).toBe(0);
     expect(counts.todo + counts.review + counts.following + counts.done).toBe(
-      6,
+      7,
     );
   });
   it('实际转交和私下核对分开计，确认后才改为已回传', () => {
@@ -90,7 +91,11 @@ describe('数字员工工作详情', () => {
     expect(row()?.status).toBe('待确认提交');
     state = confirmFinance(state);
     save(financeStorageKey('expense'), state);
-    expect(row()).toMatchObject({ group: 'done', status: '已模拟提交' });
+    expect(row()).toMatchObject({
+      group: 'following',
+      phase: 'waiting',
+      status: '已模拟提交',
+    });
   });
   it('报告重新修订会回到待回传，私下消息保持当前状态', () => {
     const save = browserStore();
@@ -137,7 +142,7 @@ describe('数字员工工作详情', () => {
     notifyEmployeeMatterChanged('expense');
     expect(listener).toHaveBeenCalledTimes(4);
   });
-  it('损坏的单个存档不影响其他五项', () => {
+  it('损坏的单个存档不影响其他事项', () => {
     const save = browserStore();
     save(hikStorageKey('policy'), {
       id: 'policy',
@@ -146,7 +151,7 @@ describe('数字员工工作详情', () => {
       forwarded: true,
     });
     const rows = readEmployeeQueue(true);
-    expect(rows).toHaveLength(6);
-    expect(rows.find((r) => r.id === 'policy')?.status).toBe('待接待');
+    expect(rows).toHaveLength(7);
+    expect(rows.find((r) => r.id === 'policy')?.status).toBe('待确认回复');
   });
 });

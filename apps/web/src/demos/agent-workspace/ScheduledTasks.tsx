@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './runtime-client';
-import { useWorkspace } from './workspace';
 import { Badge, Button, Empty, Field, Icon } from './ui';
 import {
   errorText, planLabel, RunBadge, scheduleStateLabel, timestamp, weekdays,
@@ -39,7 +38,7 @@ function ScheduleEditor({ item, onClose, onSaved }: {
   const close = () => {
     if (!saving && (!changed || window.confirm('有未保存的修改，确定放弃吗？'))) onClose();
   };
-  return <dialog className="schedule-editor" ref={ref} aria-labelledby="schedule-editor-title" onCancel={event => { event.preventDefault(); close(); }}>
+  return <dialog className="schedule-editor" ref={ref} aria-labelledby="schedule-editor-title" onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}>
     <form onSubmit={async event => {
       event.preventDefault();
       if (saving) return;
@@ -82,10 +81,12 @@ type DetailSelection = { id: string; tab: ScheduleDetailTab };
 
 export function ScheduledTasksPage({
   onOpenConversation,
+  embedded = false,
 }: {
-  onOpenConversation: (id: string) => Promise<void>;
+  onOpenConversation?: (id: string) => Promise<void>;
+  embedded?: boolean;
 }) {
-  const w = useWorkspace();
+  const [notice, setNotice] = useState('');
   const [items, setItems] = useState<ScheduledTask[]>([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<(typeof scopes)[number]['id']>('all');
@@ -171,6 +172,7 @@ export function ScheduledTasksPage({
       return;
     setPending(item.id);
     setActionError(null);
+    setNotice('');
     if (kind === 'run') openDetail(item, 'history', trigger);
     const path = `/schedules/${encodeURIComponent(item.id)}`;
     try {
@@ -199,7 +201,7 @@ export function ScheduledTasksPage({
         );
       }
       await load();
-      w.notify(
+      setNotice(
         kind === 'delete'
           ? '定时任务已删除'
           : kind === 'run'
@@ -223,6 +225,8 @@ export function ScheduledTasksPage({
   );
   return (
     <div className="schedules-page" ref={pageRef}>
+      {notice && <p className="schedule-notice" role="status">{notice}</p>}
+      <div hidden={Boolean(embedded && selected)}>
       <div className="schedule-toolbar">
         <div className="schedule-scopes" role="group" aria-label="任务状态">
           {scopes.map((scope) => (
@@ -318,6 +322,7 @@ export function ScheduledTasksPage({
                 <ScheduleRow
                   key={item.id}
                   item={item}
+                  embedded={embedded}
                   disabled={pending !== null}
                   onOpen={(tab, trigger) => openDetail(item, tab, trigger)}
                   onRun={(trigger) => void action(item, 'run', trigger)}
@@ -336,10 +341,12 @@ export function ScheduledTasksPage({
           <span>北京时间 UTC+8</span>
         </div>
       )}
+      </div>
       {detail && selected && (
         <ScheduleDetailDrawer
           key={selected.id}
           task={selected}
+          embedded={embedded}
           tab={detail.tab}
           onTabChange={(tab) => setDetail({ id: selected.id, tab })}
           onClose={closeDetail}
@@ -359,7 +366,7 @@ export function ScheduledTasksPage({
           onSaved={() => {
             setEditor(null);
             void load();
-            w.notify('定时任务已保存');
+            setNotice('定时任务已保存');
           }}
         />
       )}
@@ -369,11 +376,13 @@ export function ScheduledTasksPage({
 
 function ScheduleRow({
   item,
+  embedded,
   disabled,
   onOpen,
   onRun,
 }: {
   item: ScheduledTask;
+  embedded: boolean;
   disabled: boolean;
   onOpen: (tab: ScheduleDetailTab, trigger: HTMLButtonElement) => void;
   onRun: (trigger: HTMLButtonElement) => void;
@@ -399,7 +408,7 @@ function ScheduleRow({
               className="schedule-open"
               ref={name}
               type="button"
-              aria-haspopup="dialog"
+              aria-haspopup={embedded ? undefined : 'dialog'}
               onClick={(e) => onOpen('details', e.currentTarget)}
             >
               {item.name}
@@ -438,7 +447,7 @@ function ScheduleRow({
         <button
           type="button"
           className="schedule-recent"
-          aria-haspopup="dialog"
+          aria-haspopup={embedded ? undefined : 'dialog'}
           aria-label={`查看${item.name}的执行历史`}
           title="查看执行历史"
           onClick={(e) => onOpen('history', e.currentTarget)}

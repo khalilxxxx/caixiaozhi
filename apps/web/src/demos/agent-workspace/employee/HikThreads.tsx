@@ -1,13 +1,6 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
-import { Icon } from '../ui';
-import { ContextHelp } from '../ContextHelp';
-import { EmployeeDetailsButton } from './EmployeeShell';
+import { useEffect, useRef, useState } from 'react';
+import { AddToChatButton, Badge, Button, Field, Icon, Section } from '../ui';
+import { EmployeeMatterMark } from './EmployeeMatterMark';
 import {
   acceptReply,
   askPrivately,
@@ -20,38 +13,66 @@ import {
   hikCases,
   receiveQuestion,
   reportFigures,
+  persistHik,
+  reportVersionView,
   sourceMessages,
-  type ClauseId,
   type HikId,
   type HikState,
-  type HikTurn,
 } from './hik-model';
-import { notifyEmployeeMatterChanged } from './employee-queue';
+export { applyHikInstruction } from './hik-model';
+import '../business-analysis-results.css';
+import '../analytics-report.css';
+import '../work-document-details.css';
+import '../work-inbox.css';
 import './hik.css';
 
-interface Props {
-  openReport?: boolean;
-  id: HikId;
-  autoReply: boolean;
-  onBack: () => void;
-  initialMessage?: { text: string; token: string };
-  onSummary: (message: string) => void;
-}
-type Panel =
-  | { kind: 'source' }
-  | { kind: 'clause'; clause: ClauseId }
-  | { kind: 'report'; revision?: number };
 const sourceIcon = '/agent-assets/hiklink-icon.png';
-const employeeIcon = '/agent-assets/xiaozhi-employee.svg';
 const money = (v: number) =>
   new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(v);
-function save(state: HikState) {
-  try {
-    localStorage.setItem(storageKey(state.id), JSON.stringify(state));
-    notifyEmployeeMatterChanged(state.id);
-  } catch {
-    /* State is still available in memory. */
+function useHikState(id: HikId, autoReply: boolean, autoAccept: boolean) {
+  const [state, setState] = useState(
+    () => saved(id) ?? createHikThread(id, autoReply, autoAccept),
+  );
+  const current = useRef(state);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    function sync() {
+      const next = saved(id);
+      if (next) {
+        current.current = next;
+        setState(next);
+      }
+    }
+    function changed(event: Event) {
+      if ((event as CustomEvent).detail === id) sync();
+    }
+    function storage(event: StorageEvent) {
+      if (event.key === storageKey(id)) sync();
+    }
+    window.addEventListener('caixiaozhi-employee-matter-changed', changed);
+    window.addEventListener('storage', storage);
+    sync();
+    return () => {
+      window.removeEventListener('caixiaozhi-employee-matter-changed', changed);
+      window.removeEventListener('storage', storage);
+    };
+  }, [id]);
+  function mutate(reducer: (old: HikState) => HikState) {
+    const before = saved(id) ?? current.current;
+    const next = reducer(before);
+    if (next === before) return false;
+    try {
+      persistHik(next);
+      current.current = next;
+      setState(next);
+      setError('');
+      return true;
+    } catch {
+      setError('浏览器未能保存本次操作，请检查可用空间并重试。');
+      return false;
+    }
   }
+  return { state, mutate, error };
 }
 function getDraft(key: string) {
   try {
@@ -79,593 +100,593 @@ function SourceMark() {
 function ReportDetail({
   perPerson,
   revision,
+  byDepartment = false,
 }: {
   perPerson: boolean;
+  byDepartment?: boolean;
   revision: number;
 }) {
   const data = reportFigures();
   return (
-    <article className="hik-report">
-      <span className="hik-kicker">财务分析报告 · 第 {revision} 版</span>
-      <h3>研发部差旅费用分析</h3>
-      <p className="hik-muted">2026 年 11 月 1 日至 30 日</p>
-      <div className="hik-figures">
-        <div>
-          <span>差旅费用合计</span>
-          <strong>¥{money(data.total)}</strong>
-        </div>
-        <div>
-          <span>差旅行程</span>
-          <strong>
-            {data.trips} <small>笔</small>
-          </strong>
-        </div>
-      </div>
-      <h4>费用构成</h4>
-      <table>
-        <thead>
-          <tr>
-            <th>费用类别</th>
-            <th>金额（元）</th>
-            <th>占比</th>
-          </tr>
-        </thead>
-        <tbody>
-          {data.byCategory.map((row) => (
-            <tr key={row.label}>
-              <td>{row.label}</td>
-              <td>{money(row.amount)}</td>
-              <td>{((row.amount / data.total) * 100).toFixed(1)}%</td>
+    <article
+      className="hik-report ba-report-paper"
+      aria-label={'研发部差旅费用分析，第 ' + revision + ' 版'}
+    >
+      <header className="ba-report-cover hd-report-cover">
+        <span className="ba-report-byline hik-kicker">
+          <Icon name="chart" size={17} />
+          财务分析报告 · 第 {revision} 版
+        </span>
+        <p className="ba-scope-line">
+          <span>研发部</span>
+          <span>2026 年 11 月 1 日至 30 日</span>
+        </p>
+      </header>
+      <div className="hd-report-inner">
+        <dl className="ba-source-metrics">
+          <div>
+            <dt>差旅费用合计</dt>
+            <dd>¥{money(data.total)}</dd>
+          </div>
+          <div>
+            <dt>差旅行程</dt>
+            <dd>
+              {data.trips} <small>笔</small>
+            </dd>
+          </div>
+        </dl>
+        <h4>一、费用构成</h4>
+        <table className="as-table ar-data-table">
+          <thead>
+            <tr>
+              <th>费用类别</th>
+              <th className="number">金额（元）</th>
+              <th className="number">占比</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {perPerson && (
-        <>
-          <h4>住宿费用按人拆分</h4>
-          <p>
-            {data.lodgers} 人产生住宿费，人均 {money(data.average)} 元。
-          </p>
-          <table>
-            <thead>
-              <tr>
-                <th>出差人</th>
-                <th>住宿费（元）</th>
+          </thead>
+          <tbody>
+            {data.byCategory.map((row) => (
+              <tr key={row.label}>
+                <td>{row.label}</td>
+                <td className="number">{money(row.amount)}</td>
+                <td className="number">
+                  {((row.amount / data.total) * 100).toFixed(1)}%
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {data.lodgingByPerson.map((row) => (
-                <tr key={row.person}>
-                  <td>{row.person}</td>
-                  <td>{money(row.amount)}</td>
+            ))}
+          </tbody>
+        </table>
+        {byDepartment ? (
+          <>
+            <h4>二、按部门拆分</h4>
+            <table className="as-table ar-data-table">
+              <thead>
+                <tr>
+                  <th>部门</th>
+                  <th className="number">行程</th>
+                  <th className="number">差旅费用（元）</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="hik-muted">
-            同一人多次入住合并计算。人均金额按实际产生住宿费的人数计算。
-          </p>
-        </>
-      )}
-      <div className="hik-citation">
-        <span>数据来源</span>研发部 11 月差旅明细 · 本地样例
+              </thead>
+              <tbody>
+                <tr>
+                  <td>研发部</td>
+                  <td className="number">{data.trips} 笔</td>
+                  <td className="number">{money(data.total)}</td>
+                </tr>
+              </tbody>
+            </table>
+            <p className="hik-muted">
+              现有明细只覆盖研发部，其他部门尚无明细。
+            </p>
+          </>
+        ) : (
+          <>
+            <h4>二、费用说明</h4>
+            <p>
+              住宿费合计 {money(data.lodging)} 元，占差旅费用的{' '}
+              {((data.lodging / data.total) * 100).toFixed(1)}%。
+            </p>
+          </>
+        )}
+        {perPerson && (
+          <>
+            <h4>住宿费用按人拆分</h4>
+            <p>
+              {data.lodgers} 人产生住宿费，人均 {money(data.average)} 元。
+            </p>
+            <table className="as-table ar-data-table">
+              <thead>
+                <tr>
+                  <th>出差人</th>
+                  <th className="number">住宿费（元）</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.lodgingByPerson.map((row) => (
+                  <tr key={row.person}>
+                    <td>{row.person}</td>
+                    <td className="number">{money(row.amount)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="hik-muted">
+              同一人多次入住合并计算。人均金额按实际产生住宿费的人数计算。
+            </p>
+          </>
+        )}
+        <footer className="ba-section-foot">
+          <span className="ba-source">
+            <Icon name="link" size={13} />
+            研发部 11 月差旅明细 · 本地样例
+          </span>
+        </footer>
       </div>
     </article>
   );
 }
 
-export function HikThread(props: Props) {
-  return <Thread key={props.id} {...props} />;
+interface DetailProps {
+  id: HikId;
+  autoReply: boolean;
+  autoAccept?: boolean;
+  onDiscuss?: () => void;
 }
-function Thread({
+interface ReplyEditor {
+  id: string;
+  text: string;
+  original: string;
+}
+function readEditor(id: HikId): ReplyEditor | null {
+  try {
+    const value = JSON.parse(getDraft(`${storageKey(id)}.detail-editor`));
+    return value &&
+      ['id', 'text', 'original'].every((k) => typeof value[k] === 'string')
+      ? value
+      : null;
+  } catch {
+    return null;
+  }
+}
+export function HikDetail(props: DetailProps) {
+  return <MatterDetail key={props.id} {...props} />;
+}
+function MatterDetail({
   id,
   autoReply,
-  onBack,
-  initialMessage,
-  onSummary,
-  openReport,
-}: Props) {
+  autoAccept = true,
+  onDiscuss,
+}: DetailProps) {
   const item = hikCases[id];
-  const [state, setState] = useState(
-    () => saved(id) ?? createHikThread(id, autoReply),
+  const { state, mutate, error } = useHikState(id, autoReply, autoAccept);
+  const original = sourceMessages(state);
+  const nextQuestion = item.questions.find(
+    (text) =>
+      !original.some((turn) => turn.kind === 'incoming' && turn.text === text),
   );
-  const [panel, setPanel] = useState<Panel | null>(() =>
-    openReport && id === 'report' ? { kind: 'report' } : null,
+  const pending = state.turns.filter((turn) => turn.delivery === 'pending');
+  const sent = original.filter((turn) => turn.delivery === 'sent');
+  const [selected, setSelected] = useState('');
+  const [editor, setEditor] = useState<ReplyEditor | null>(() =>
+    readEditor(id),
   );
-  const [input, setInput] = useState(() =>
-    getDraft(`${storageKey(id)}.private`),
+  const [notice, setNotice] = useState('');
+  const [editReport, setEditReport] = useState(false);
+  const [instruction, setInstruction] = useState(() =>
+    getDraft(`${storageKey(id)}.report-edit`),
   );
-  const [question, setQuestion] = useState(() =>
-    getDraft(`${storageKey(id)}.question`),
-  );
-  const [editing, setEditing] = useState<string | null>(null);
-  const [edited, setEdited] = useState('');
-  const feed = useRef<HTMLDivElement>(null);
-  const sourceFeed = useRef<HTMLDivElement>(null);
-  const panelClose = useRef<HTMLButtonElement>(null);
-  const launcher = useRef<HTMLElement | null>(null);
-  const current = useRef(state);
-  const summarize = useRef(onSummary);
-  summarize.current = onSummary;
-  function apply(next: HikState) {
-    if (next === current.current) return;
-    current.current = next;
-    save(next);
-    setState(next);
+  const sourceRef = useRef<HTMLDetailsElement>(null);
+  const target =
+    pending.find((turn) => turn.id === selected) ??
+    pending.at(-1) ??
+    sent.at(-1);
+  const sourceQuestion = target?.questionId
+    ? original.find(
+        (turn) => turn.kind === 'incoming' && turn.id === target.questionId,
+      )
+    : target &&
+      state.turns
+        .slice(
+          0,
+          state.turns.findIndex((turn) => turn.id === target.id),
+        )
+        .filter((turn) => turn.kind === 'incoming')
+        .at(-1);
+  const isDraft = target?.delivery === 'pending';
+  const report = state.report;
+  const reviewingReport = !!report && target?.reportVersion === report.revision;
+  const waiting =
+    target?.expectsDetails ?? target?.text.startsWith('这次出差去哪个城市');
+  const status = !state.forwarded
+    ? '待转交'
+    : isDraft
+      ? report
+        ? '已生成 · 待核对回传'
+        : '草稿待确认'
+      : sent.length
+        ? waiting
+          ? '已模拟回传 · 待对方补充'
+          : '已模拟回传'
+        : '跟进中';
+  const currentEditor = editor?.id === target?.id && isDraft ? editor : null;
+  function updateEdit(next: ReplyEditor | null) {
+    setEditor(next);
+    draft(`${storageKey(id)}.detail-editor`, next ? JSON.stringify(next) : '');
   }
-  useEffect(() => {
-    const pending = state.turns.some((turn) => turn.delivery === 'pending');
-    const lastPublic = sourceMessages(state).at(-1);
-    let summary = pending
-      ? `${item.person}的回复待确认`
-      : lastPublic?.delivery === 'sent'
-        ? `已模拟回复${item.person}`
-        : state.forwarded
-          ? `${item.person}的咨询处理中`
-          : `${item.person}的群消息待转交`;
-    if (state.report)
-      summary = `研发部差旅分析 · 第 ${state.report.revision} 版${pending ? '待确认' : '已模拟回传'}`;
-    summarize.current(summary);
-  }, [state, item.person]);
-  useEffect(() => {
-    if (!saved(id)) save(current.current);
-    function storage(event: StorageEvent) {
-      if (event.key !== storageKey(id)) return;
-      const next = saved(id);
-      if (next) {
-        current.current = next;
-        setState(next);
-      }
+  function openSource() {
+    if (sourceRef.current) {
+      sourceRef.current.open = true;
+      sourceRef.current.scrollIntoView({ block: 'nearest' });
+      sourceRef.current.querySelector('summary')?.focus();
     }
-    window.addEventListener('storage', storage);
-    return () => window.removeEventListener('storage', storage);
-  }, [id]);
-  useEffect(() => {
-    if (initialMessage?.token)
-      apply(
-        askPrivately(
-          current.current,
-          initialMessage.text,
-          autoReply,
-          initialMessage.token,
-        ),
-      );
-  }, [initialMessage?.token, initialMessage?.text, autoReply]);
-  useLayoutEffect(() => {
-    if (feed.current) feed.current.scrollTop = feed.current.scrollHeight;
-    if (sourceFeed.current)
-      sourceFeed.current.scrollTop = sourceFeed.current.scrollHeight;
-  }, [state.turns.length, panel?.kind]);
-  useEffect(() => {
-    if (panel) panelClose.current?.focus();
-  }, [panel?.kind]);
-  function open(next: Panel) {
-    if (!panel) launcher.current = document.activeElement as HTMLElement;
-    setPanel(next);
   }
-  function close() {
-    setPanel(null);
-    requestAnimationFrame(() => {
-      const target = launcher.current?.isConnected
-        ? launcher.current
-        : feed.current
-            ?.closest('.hik-thread')
-            ?.querySelector<HTMLButtonElement>('.hik-header-action');
-      target?.focus();
-    });
+  function updateInstruction(text: string) {
+    setInstruction(text);
+    draft(`${storageKey(id)}.report-edit`, text);
   }
-  function updatePrivate(value: string) {
-    setInput(value);
-    draft(`${storageKey(id)}.private`, value);
-  }
-  function updateQuestion(value: string) {
-    setQuestion(value);
-    draft(`${storageKey(id)}.question`, value);
-  }
-  function sendPrivate(event: FormEvent) {
-    event.preventDefault();
-    if (!input.trim()) return;
-    apply(askPrivately(current.current, input, autoReply));
-    updatePrivate('');
-  }
-  function followup(text: string) {
+  function revise(text: string) {
     if (!text.trim()) return;
-    apply(receiveQuestion(current.current, text, autoReply));
-    updateQuestion('');
+    let feedback = '';
+    const changed = mutate((current) => {
+      const next = askPrivately(current, text, autoReply);
+      const last = next.turns.at(-1);
+      feedback =
+        last?.delivery === 'private'
+          ? last.text
+          : `报告已更新至第 ${next.report?.revision} 版，请重新核对。`;
+      return next;
+    });
+    if (changed) {
+      updateInstruction('');
+      setEditReport(false);
+      setNotice(feedback);
+    }
   }
-  function reply(turn: HikTurn) {
-    const next =
-      editing === turn.id
-        ? editReply(current.current, turn.id, edited)
-        : current.current;
-    apply(acceptReply(next, turn.id));
-    setEditing(null);
-    draft(`${storageKey(id)}.edit.${turn.id}`, '');
+  function send() {
+    if (!target || !isDraft) return;
+    const changed = mutate((current) => {
+      const latest = current.turns.find((turn) => turn.id === target.id);
+      return latest?.text === target.text && latest.delivery === 'pending'
+        ? acceptReply(current, target.id)
+        : current;
+    });
+    if (changed) {
+      setNotice('已模拟回传至' + item.channel + '。');
+      updateEdit(null);
+    } else setNotice('请重新核对当前草稿和回传状态。');
   }
-  const availablePrompts = item.questions.filter(
-    (q) =>
-      !state.turns.some((turn) => turn.kind === 'incoming' && turn.text === q),
-  );
-  const showReport = (version?: number) =>
-    open({ kind: 'report', revision: version });
-  const revision =
-    panel?.kind === 'report'
-      ? (panel.revision ?? state.report?.revision ?? 1)
-      : 1;
-  const clause = panel?.kind === 'clause' ? clauses[panel.clause] : undefined;
+  function saveEdit() {
+    if (!currentEditor?.text.trim()) return;
+    const changed = mutate((current) => {
+      const latest = current.turns.find((turn) => turn.id === currentEditor.id);
+      return latest?.text === currentEditor.original &&
+        latest.delivery === 'pending'
+        ? editReply(current, currentEditor.id, currentEditor.text)
+        : current;
+    });
+    if (changed) {
+      updateEdit(null);
+      setNotice('草稿已保存，等待确认回传。');
+    } else setNotice('草稿已有更新，请取消编辑后核对最新文字。');
+  }
   return (
-    <section
-      className={`hik-thread${panel ? ' hik-with-panel' : ''}`}
+    <article
+      className={'hik-detail hd-detail' + (report ? ' hd-report-detail' : '')}
       aria-label={item.title}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape' && panel) {
-          event.stopPropagation();
-          close();
-        }
-      }}
     >
-      <header className="hik-header">
-        <button
-          type="button"
-          className="hik-icon-button"
-          aria-label="返回主对话"
-          onClick={onBack}
-        >
-          <Icon name="back" />
-        </button>
-        <div className="hik-heading">
-          <h2>{item.title}</h2>
-          <div>
-            <SourceMark />
-            <span className="hik-meta-divider" />
-            {item.channel}
-          </div>
-        </div>
-        <button
-          type="button"
-          className="hik-secondary hik-header-action"
-          onClick={() => open({ kind: 'source' })}
-        >
-          <Icon name="chat" size={15} />
-          <span>查看原消息</span>
-        </button>
-        <ContextHelp />
-        <EmployeeDetailsButton />
-      </header>
-      <div className="hik-body">
-        <div className="hik-conversation">
-          <div className="hik-feed" ref={feed} aria-label="事项会话">
-            <div className="hik-transcript">
-              {state.turns.map((turn) => {
-                const colleague = turn.kind === 'incoming',
-                  own = turn.kind === 'private',
-                  pending = turn.delivery === 'pending';
-                return (
-                  <article
-                    key={turn.id}
-                    className={`hik-bubble-row ${own ? 'hik-own' : ''}`}
-                  >
-                    {!own &&
-                      (colleague ? (
-                        <span className={`hik-avatar hik-avatar-${id}`}>
-                          {item.person.at(-1)}
-                        </span>
-                      ) : (
-                        <img className="hik-bot" src={employeeIcon} alt="" />
-                      ))}
-                    <div className="hik-bubble-wrap">
-                      <div className="hik-author">
-                        <b>{colleague ? item.person : own ? '我' : '财小智'}</b>
-                        <span>
-                          {colleague
-                            ? item.channel
-                            : own || turn.delivery === 'private'
-                              ? '仅自己可见'
-                              : pending
-                                ? '待你确认'
-                                : turn.delivery === 'sent'
-                                  ? '已模拟回传'
-                                  : '已更新'}
-                        </span>
-                      </div>
-                      <div
-                        className={`hik-bubble ${colleague ? 'hik-inbound' : own ? 'hik-private-text' : 'hik-response'}`}
-                      >
-                        {editing === turn.id && pending ? (
-                          <label className="hik-editor">
-                            给{item.person}的回复
-                            <textarea
-                              autoFocus
-                              value={edited}
-                              onChange={(event) => {
-                                setEdited(event.target.value);
-                                draft(
-                                  `${storageKey(id)}.edit.${turn.id}`,
-                                  event.target.value,
-                                );
-                              }}
-                            />
-                          </label>
-                        ) : (
-                          <p>{turn.text}</p>
-                        )}
-                        {colleague &&
-                          turn.id === state.turns[0]?.id &&
-                          !state.forwarded && (
-                            <button
-                              type="button"
-                              className="hik-primary hik-inbound-action"
-                              onClick={() =>
-                                apply(
-                                  forwardOriginal(current.current, autoReply),
-                                )
-                              }
-                            >
-                              <Icon name="arrow" size={14} />
-                              转交给小智
-                            </button>
-                          )}
-                        {turn.clause && (
-                          <button
-                            type="button"
-                            className="hik-doc-link"
-                            onClick={() =>
-                              open({ kind: 'clause', clause: turn.clause! })
-                            }
-                          >
-                            <Icon name="file" size={14} />
-                            {clauses[turn.clause].name} ·{' '}
-                            {clauses[turn.clause].article}
-                            <Icon name="chevron" size={12} />
-                          </button>
-                        )}
-                        {turn.reportVersion &&
-                          turn.reportVersion === state.report?.revision && (
-                            <button
-                              type="button"
-                              className="hik-report-link"
-                              onClick={() => showReport()}
-                            >
-                              <span className="hik-file-symbol">
-                                <Icon name="chart" size={21} />
-                              </span>
-                              <span>
-                                <strong>研发部差旅费用分析</strong>
-                                <small>2026 年 11 月 · 查看报告</small>
-                              </span>
-                              <Icon name="chevron" size={15} />
-                            </button>
-                          )}
-                        {pending && (
-                          <div className="hik-approval">
-                            <span className="hik-why">
-                              {turn.reason || '回复待确认'}
-                            </span>
-                            <div>
-                              {editing === turn.id ? (
-                                <button
-                                  type="button"
-                                  className="hik-secondary"
-                                  onClick={() => {
-                                    setEditing(null);
-                                    draft(
-                                      `${storageKey(id)}.edit.${turn.id}`,
-                                      '',
-                                    );
-                                  }}
-                                >
-                                  取消编辑
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  className="hik-secondary"
-                                  onClick={() => {
-                                    setEditing(turn.id);
-                                    setEdited(
-                                      getDraft(
-                                        `${storageKey(id)}.edit.${turn.id}`,
-                                      ) || turn.text,
-                                    );
-                                  }}
-                                >
-                                  <Icon name="edit" size={13} />
-                                  编辑回复
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="hik-primary"
-                                onClick={() => reply(turn)}
-                                disabled={editing === turn.id && !edited.trim()}
-                              >
-                                {turn.reportVersion
-                                  ? '确认回传报告'
-                                  : '确认回复'}
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
-          </div>
-          <form className="hik-composer" onSubmit={sendPrivate}>
-            <div>
-              <textarea
-                aria-label="与小智私下沟通"
-                placeholder="与小智私下沟通…"
-                rows={1}
-                value={input}
-                onChange={(e) => updatePrivate(e.target.value)}
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-              />
-              <button
-                type="submit"
-                className="hik-send"
-                aria-label="发送给小智"
-                disabled={!input.trim()}
-              >
-                <Icon name="up" size={16} />
-              </button>
-            </div>
-            <small>
-              <Icon name="lock" size={12} />
-              仅你和小智可见
-            </small>
-          </form>
-        </div>
-        {panel && (
-          <aside
-            className="hik-panel"
-            aria-label={
-              panel.kind === 'source'
-                ? 'HIKLINK 原线程'
-                : panel.kind === 'clause'
-                  ? '制度条款'
-                  : '分析报告'
+      <div className={'hd-source-line' + (report ? ' ar-report-toolbar' : '')}>
+        <div className="hd-matter-state">
+          <EmployeeMatterMark id={id} size="compact" />
+          <Badge
+            tone={
+              !state.forwarded
+                ? 'neutral'
+                : isDraft
+                  ? 'amber'
+                  : sent.length && !waiting
+                    ? 'green'
+                    : 'blue'
             }
           >
-            <header>
-              <h3>
-                {panel.kind === 'source'
-                  ? '原消息'
-                  : panel.kind === 'clause'
-                    ? '制度条款'
-                    : '分析报告'}
-              </h3>
-              <button
-                type="button"
-                ref={panelClose}
-                className="hik-icon-button"
-                aria-label="关闭详情"
-                onClick={close}
-              >
-                <Icon name="close" size={17} />
-              </button>
-            </header>
-            {panel.kind === 'source' ? (
-              <>
-                <div className="hik-source-heading">
-                  <SourceMark />
-                  <h4>{item.channel}</h4>
-                  <span>模拟消息</span>
-                </div>
-                <div className="hik-original-feed" ref={sourceFeed}>
-                  {sourceMessages(state).map((message) => (
-                    <div
-                      className={`hik-original ${message.kind === 'incoming' ? '' : 'hik-delivered'}`}
-                      key={message.id}
-                    >
-                      <b>
-                        {message.kind === 'incoming' ? item.person : '财小智'}
-                      </b>
-                      <p>{message.text}</p>
-                      {message.reportVersion && (
-                        <button
-                          type="button"
-                          className="hik-doc-link"
-                          onClick={() => showReport(message.reportVersion)}
-                        >
-                          <Icon name="file" size={14} />
-                          查看回传报告 · 第 {message.reportVersion} 版
-                        </button>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                {!state.forwarded && (
-                  <div className="hik-source-forward">
-                    <button
-                      type="button"
-                      className="hik-primary"
-                      onClick={() =>
-                        apply(forwardOriginal(current.current, autoReply))
-                      }
-                    >
-                      转交给小智
-                    </button>
-                  </div>
-                )}
+            {status}
+          </Badge>
+        </div>
+        {onDiscuss && <AddToChatButton onClick={onDiscuss} />}
+      </div>
+      <dl className="wd-fields hd-fields">
+        <div>
+          <dt>接收对象</dt>
+          <dd>{item.channel}</dd>
+        </div>
+        <div>
+          <dt>发起人</dt>
+          <dd>{item.person}</dd>
+        </div>
+        <div>
+          <dt>消息来源</dt>
+          <dd className="hd-source">
+            <SourceMark />
+            <span>本地样例</span>
+          </dd>
+        </div>
+      </dl>
+      {state.forwarded && !report && sourceQuestion && (
+        <Section title="同事原文">
+          <p className="hd-original">{sourceQuestion.text}</p>
+        </Section>
+      )}
+      {!state.forwarded ? (
+        <Section title="待转交的原消息">
+          <p className="hd-quote">
+            {original.filter((t) => t.kind === 'incoming').at(-1)?.text}
+          </p>
+          <Button
+            type="button"
+            variant="primary"
+            onClick={() =>
+              mutate((current) => forwardOriginal(current, autoReply))
+            }
+          >
+            转交给小智
+          </Button>
+        </Section>
+      ) : (
+        <>
+          {report && (
+            <section className="hd-report-section">
+              <ReportDetail {...reportVersionView(state)} />
+              {editReport ? (
                 <form
-                  className="hik-source-compose"
+                  className="hd-edit-report"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    followup(question);
+                    revise(instruction);
                   }}
                 >
-                  <label htmlFor={`hik-src-${id}`}>
-                    {item.person}的追问 <small>模拟</small>
-                  </label>
-                  {availablePrompts.length > 0 && (
-                    <div className="hik-prompts">
-                      {availablePrompts.map((text) => (
-                        <button
-                          type="button"
-                          key={text}
-                          onClick={() => followup(text)}
-                        >
-                          {text}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                  <div>
-                    <input
-                      id={`hik-src-${id}`}
-                      value={question}
-                      placeholder="输入后续消息"
-                      onChange={(e) => updateQuestion(e.target.value)}
+                  <Field label="报告修改要求">
+                    <textarea
+                      autoFocus
+                      value={instruction}
+                      onChange={(e) => updateInstruction(e.target.value)}
+                      placeholder="填写需要调整的内容或统计口径"
                     />
-                    <button
-                      className="hik-send"
-                      type="submit"
-                      disabled={!question.trim()}
-                      aria-label="加入原线程"
+                  </Field>
+                  <small>仅你和小智可见</small>
+                  <div className="hd-actions">
+                    <Button
+                      variant="secondary"
+                      type="button"
+                      onClick={() => setEditReport(false)}
                     >
-                      <Icon name="up" size={15} />
-                    </button>
+                      收起
+                    </Button>
+                    <Button
+                      variant="primary"
+                      type="submit"
+                      disabled={!instruction.trim()}
+                    >
+                      更新报告
+                    </Button>
                   </div>
                 </form>
-              </>
-            ) : clause ? (
-              <article className="hik-clause">
-                <span className="hik-kicker">
-                  {clause.version} 版 · 财务共享中心
-                </span>
-                <h3>{clause.name}</h3>
-                <h4>
-                  {clause.article} · {clause.title}
-                </h4>
-                <p>{clause.text}</p>
-                <div className="hik-citation">
-                  <span>数据来源</span>本地合成制度
+              ) : (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  icon="edit"
+                  onClick={() => setEditReport(true)}
+                >
+                  修改报告
+                </Button>
+              )}
+            </section>
+          )}
+          {target && (
+            <Section
+              title={
+                report
+                  ? '随报告回传的说明'
+                  : isDraft
+                    ? '拟回复内容'
+                    : '已回传的回复'
+              }
+              action={
+                pending.length > 1 ? (
+                  <select
+                    aria-label="选择待确认回复"
+                    value={target.id}
+                    onChange={(e) => setSelected(e.target.value)}
+                  >
+                    {pending.map((turn, index) => (
+                      <option key={turn.id} value={turn.id}>
+                        回复 {index + 1} / {pending.length}
+                      </option>
+                    ))}
+                  </select>
+                ) : undefined
+              }
+            >
+              {currentEditor ? (
+                <div className="hd-edit-reply">
+                  <Field label="回复文字">
+                    <textarea
+                      autoFocus
+                      value={currentEditor.text}
+                      onChange={(e) =>
+                        updateEdit({ ...currentEditor, text: e.target.value })
+                      }
+                    />
+                  </Field>
+                  <div className="hd-actions">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() => updateEdit(null)}
+                    >
+                      取消编辑
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="primary"
+                      disabled={!currentEditor.text.trim()}
+                      onClick={saveEdit}
+                    >
+                      保存草稿
+                    </Button>
+                  </div>
                 </div>
-              </article>
+              ) : (
+                <p className="hd-quote">{target.text}</p>
+              )}
+              {target.clause && (
+                <details className="hd-citation wi-rule">
+                  <summary>
+                    <strong>回复依据</strong>
+                    <small>
+                      《{clauses[target.clause].name}》
+                      {clauses[target.clause].article}
+                    </small>
+                    <Icon name="down" size={15} />
+                  </summary>
+                  <p>{clauses[target.clause].text}</p>
+                  <small className="wd-source">
+                    <Icon name="link" size={13} />
+                    {clauses[target.clause].version} 版 · 财务共享中心 ·
+                    本地合成制度
+                  </small>
+                </details>
+              )}
+              {isDraft && !currentEditor && (
+                <>
+                  {target.reason && !report && (
+                    <p className="hd-reason">{target.reason}</p>
+                  )}
+                  <div className="hd-actions">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      icon="edit"
+                      onClick={() => {
+                        setNotice('');
+                        updateEdit({
+                          id: target.id,
+                          text: target.text,
+                          original: target.text,
+                        });
+                      }}
+                    >
+                      编辑回复
+                    </Button>
+                    <Button type="button" variant="primary" onClick={send}>
+                      {reviewingReport ? '确认模拟回传报告' : '确认模拟回传'}
+                    </Button>
+                  </div>
+                </>
+              )}
+              {!isDraft && (
+                <Button variant="secondary" type="button" onClick={openSource}>
+                  查看原消息
+                </Button>
+              )}
+            </Section>
+          )}
+        </>
+      )}
+      {error && (
+        <p className="hd-error" role="alert">
+          {error}
+        </p>
+      )}
+      {notice && (
+        <p className="hd-notice" role="status">
+          {notice}
+        </p>
+      )}
+      <div className="hd-records">
+        <details ref={sourceRef} className="wi-rule">
+          <summary>
+            <strong>原消息</strong>
+            <small>{item.channel}</small>
+            <Icon name="down" size={15} />
+          </summary>
+          <div className="hd-source-list">
+            {original.map((turn) => (
+              <div key={turn.id}>
+                <b>
+                  {turn.kind === 'incoming'
+                    ? item.person
+                    : turn.replyMode === 'auto'
+                      ? '小智 · 自动模拟回传'
+                      : '小智 · 模拟回传'}
+                </b>
+                <p>{turn.text}</p>
+                {turn.reportVersion && (
+                  <details className="hd-archived wi-rule">
+                    <summary>
+                      <strong>回传报告 · 第 {turn.reportVersion} 版</strong>
+                      <Icon name="down" size={15} />
+                    </summary>
+                    <ReportDetail
+                      {...reportVersionView(state, turn.reportVersion)}
+                    />
+                  </details>
+                )}
+              </div>
+            ))}
+          </div>
+          {nextQuestion && (
+            <Button
+              variant="link"
+              type="button"
+              onClick={() => {
+                const updated = mutate((current) =>
+                  receiveQuestion(
+                    current,
+                    nextQuestion,
+                    autoReply,
+                    autoAccept,
+                    'sample:' + nextQuestion,
+                  ),
+                );
+                if (updated) setNotice('已收到' + item.person + '的后续消息。');
+              }}
+            >
+              模拟接收同事追问
+            </Button>
+          )}
+        </details>
+        <details className="wi-rule">
+          <summary>
+            <strong>协作记录</strong>
+            <small>仅你和小智可见</small>
+            <Icon name="down" size={15} />
+          </summary>
+          <div className="hd-source-list">
+            {state.turns.filter((t) => t.kind !== 'incoming').length ? (
+              state.turns
+                .filter((t) => t.kind !== 'incoming')
+                .map((turn) => (
+                  <div key={turn.id}>
+                    <b>
+                      {turn.kind === 'private'
+                        ? '我 · 私下要求'
+                        : turn.delivery === 'superseded'
+                          ? '小智 · 旧版已更新'
+                          : turn.delivery === 'pending'
+                            ? '小智 · 待核对'
+                            : turn.delivery === 'sent'
+                              ? '小智 · 已模拟回传'
+                              : '小智 · 私下回复'}
+                    </b>
+                    <p>{turn.text}</p>
+                  </div>
+                ))
             ) : (
-              <ReportDetail
-                perPerson={
-                  !!state.report?.perPerson &&
-                  revision >= (state.report.revision > 1 ? 2 : 1)
-                }
-                revision={revision}
-              />
+              <p>尚无协作记录</p>
             )}
-          </aside>
-        )}
+          </div>
+        </details>
       </div>
-    </section>
+    </article>
   );
 }

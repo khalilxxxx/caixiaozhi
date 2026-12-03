@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWorkspace, type PanelSpec } from './workspace';
-import { Button, Empty, Icon } from './ui';
+import { AddToChatButton, Button, Empty, Icon } from './ui';
 import { api } from './runtime-client';
 import {
   INITIAL_RULES_SUBMISSION,
@@ -274,9 +274,7 @@ function WorkDossier({
       )}
       <ReviewLayoutBody sample={{ doc, result }} note={state.notes?.[doc.id]} />
       <footer className="wi-footer">
-        <Button variant="secondary" icon="chat" onClick={() => w.discussAuditDocument(doc)}>
-          加入对话
-        </Button>
+        <AddToChatButton onClick={() => w.discussAuditDocument(doc)} />
         <a
           href={workDocumentHref(doc)}
           target="_blank"

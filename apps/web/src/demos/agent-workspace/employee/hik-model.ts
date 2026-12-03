@@ -5,9 +5,13 @@ export interface HikTurn {
   kind: 'incoming' | 'private' | 'answer';
   text: string;
   delivery?: 'pending' | 'sent' | 'private' | 'superseded';
+  replyMode?: 'auto' | 'manual';
+  sentAt?: string | null;
+  questionId?: string;
   reason?: string;
   clause?: ClauseId;
   reportVersion?: number;
+  reportView?: { perPerson: boolean; byDepartment: boolean };
   sourceOrder?: number;
   expectsDetails?: boolean;
 }
@@ -15,6 +19,7 @@ export interface HikReport {
   id: string;
   revision: number;
   perPerson: boolean;
+  byDepartment?: boolean;
 }
 export interface HikState {
   id: HikId;
@@ -22,6 +27,7 @@ export interface HikState {
   forwarded: boolean;
   report?: HikReport;
   tokens: string[];
+  instructionResults?: Record<string, string>;
 }
 
 export const hikStorageKey = (id: HikId) => `cx.employee.hik.v1.${id}`;
@@ -41,10 +47,9 @@ export function readSavedHik(id: HikId): HikState | undefined {
           typeof turn.id === 'string' &&
           typeof turn.text === 'string' &&
           ['incoming', 'private', 'answer'].includes(turn.kind),
-      ) &&
-      Array.isArray(raw.tokens)
+      )
     )
-      return raw;
+      return { ...raw, tokens: Array.isArray(raw.tokens) ? raw.tokens : [] };
   } catch {
     /* Browser storage can be disabled. Keep this session usable. */
   }
@@ -377,72 +382,153 @@ function consultation(
     reason: '问题需补充',
   };
 }
+export function reportVersionView(
+  state: HikState,
+  revision = state.report?.revision ?? 1,
+) {
+  if (state.report?.revision === revision)
+    return {
+      revision,
+      perPerson: state.report.perPerson,
+      byDepartment: !!state.report.byDepartment,
+    };
+  const archived = state.turns.find(
+    (turn) => turn.reportVersion === revision && turn.reportView,
+  )?.reportView;
+  // Before department grouping, the only possible revision was adding per-person lodging.
+  return {
+    revision,
+    perPerson: archived?.perPerson ?? revision >= 2,
+    byDepartment: archived?.byDepartment ?? false,
+  };
+}
+const reportScopeUnavailable =
+  /销售部|财务部|运营部|市场部|人事部|上季度|全年|同比|预算|(?<!\d)(?:[1-9]|10|12)\s*月|(?:19|20)(?!26)\d{2}\s*年/;
+function reportReadOnly(text: string) {
+  const cancelled =
+    /(?:不用|不必|无需|不要|先别|暂缓)(?:再|重新)*(?:整理|汇总|生成|统计)/.test(
+      text,
+    );
+  const progress =
+    /进度|进展|(?:整理|汇总|生成|统计)(?:好了|好没有|好没|完了|完没|完成了|出来了|得怎么样|到哪|了[吗么没])|(?:是否|有没有)(?:已经)?(?:整理|汇总|生成)|(?:好了|完成了)[吗没么]/.test(
+      text,
+    );
+  const previous =
+    /(?:怎么|如何)(?:整理|汇总|生成)|(?:查看|看看|查阅|打开).{0,12}(?:上次|已|之前)(?:经)?(?:整理|汇总|生成)|(?:整理|汇总|生成)的报告(?:在哪|发了吗|什么时间|什么时候)/.test(
+      text,
+    );
+  return cancelled || progress || previous;
+}
+
+export function requestsReportGeneration(text: string) {
+  return (
+    /整理|汇总|生成|分析一下|重新统计/.test(text) &&
+    !reportReadOnly(text) &&
+    !reportScopeUnavailable.test(text)
+  );
+}
+
 function reportReply(state: HikState, question: string): HikState {
   const wantsLodging =
     /人均|按人数|按人拆|分人|每人|住宿.{0,10}(人数|拆分|按人)/.test(question);
-  const outsideScope =
-    /销售部|财务部|运营部|上季度|全年|同比|预算|(?<!\d)(?:[1-9]|10|12)\s*月/.test(
-      question,
-    );
-  if (
-    state.report &&
-    (outsideScope || !wantsLodging || state.report.perPerson)
-  ) {
-    const sent = state.turns.some(
-      (turn) =>
-        turn.delivery === 'sent' &&
-        turn.reportVersion === state.report?.revision,
-    );
-    const reportInfo = `原报告第 ${state.report.revision} 版${sent ? '已模拟回传，可查看原消息。' : '已整理好，可以查看并确认是否回传。'}`;
+  const wantsDepartment =
+    /按(?:照)?部门|分部门|部门.{0,6}(拆开|拆分|分组|划分)/.test(question);
+  if (reportScopeUnavailable.test(question)) {
     return addTurn(state, {
       kind: 'answer',
       delivery: 'private',
-      text: outsideScope
-        ? '当前明细只覆盖 11 月研发部。请补充其他部门或期间的明细，再调整报告。'
-        : reportInfo,
+      text: '当前明细只覆盖 11 月研发部。请补充其他部门或期间的明细，再调整报告。',
     });
   }
-  const report: HikReport = state.report
-    ? {
-        ...state.report,
-        perPerson: state.report.perPerson || wantsLodging,
-        revision:
-          state.report.revision +
-          Number(wantsLodging && !state.report.perPerson),
-      }
-    : { id: 'rd-travel-202611', revision: 1, perPerson: wantsLodging };
-  const figures = reportFigures();
-  const previous = state.turns.map((turn) =>
-    turn.delivery === 'pending' && turn.reportVersion
-      ? { ...turn, delivery: 'superseded' as const }
-      : turn,
-  );
-  const text = `11 月研发部有 ${figures.trips} 笔差旅行程，费用合计 ${money(figures.total)} 元，其中住宿费 ${money(figures.lodging)} 元。${report.perPerson ? `住宿涉及 ${figures.lodgers} 人，人均 ${money(figures.average)} 元。` : '各项费用和占比已整理到报告中。'}`;
+  const old = state.report;
+  const changed =
+    (wantsLodging && !old?.perPerson) ||
+    (wantsDepartment && !old?.byDepartment);
+  if (
+    reportReadOnly(question) ||
+    (old && !changed && !requestsReportGeneration(question))
+  ) {
+    const sent = state.turns.some(
+      (turn) =>
+        turn.delivery === 'sent' && turn.reportVersion === old?.revision,
+    );
+    return addTurn(state, {
+      kind: 'answer',
+      delivery: 'private',
+      text: old
+        ? `原报告第 ${old.revision} 版${sent ? '已模拟回传，可查看原消息。' : '已整理好，可以查看并确认是否回传。'}`
+        : '目前没有已生成的研发部差旅报告。',
+    });
+  }
+  const report: HikReport = {
+    id: old?.id ?? 'rd-travel-202611',
+    revision: (old?.revision ?? 0) + 1,
+    perPerson: !!old?.perPerson || wantsLodging,
+    byDepartment: !!old?.byDepartment || wantsDepartment,
+  };
+  const previous = state.turns.map((turn) => {
+    if (!turn.reportVersion) return turn;
+    const reportView =
+      turn.reportView ?? reportVersionView(state, turn.reportVersion);
+    return {
+      ...turn,
+      reportView,
+      delivery:
+        turn.delivery === 'pending' ? ('superseded' as const) : turn.delivery,
+    };
+  });
+  const data = reportFigures();
+  const parts = [
+    `11 月研发部有 ${data.trips} 笔差旅行程，费用合计 ${money(data.total)} 元，其中住宿费 ${money(data.lodging)} 元。`,
+  ];
+  if (report.byDepartment)
+    parts.push('第二部分按部门列示。现有明细只覆盖研发部。');
+  if (report.perPerson)
+    parts.push(`住宿涉及 ${data.lodgers} 人，人均 ${money(data.average)} 元。`);
+  if (!report.byDepartment && !report.perPerson)
+    parts.push('各项费用和占比已整理到报告中。');
   return addTurn(
     { ...state, turns: previous, report },
     {
       kind: 'answer',
-      text,
+      text: parts.join(''),
       reportVersion: report.revision,
+      reportView: {
+        perPerson: report.perPerson,
+        byDepartment: !!report.byDepartment,
+      },
       delivery: 'pending',
       reason: '报告待确认',
     },
   );
 }
-function reply(state: HikState, question: string, autoReply: boolean) {
+function reply(
+  state: HikState,
+  question: string,
+  autoReply: boolean,
+  sentAt: string | null = null,
+) {
   if (state.id === 'report') return reportReply(state, question);
   const answer = consultation(state, question);
+  const automatic = autoReply && !answer.reason;
   return addTurn(state, {
     kind: 'answer',
     ...answer,
-    delivery: autoReply && !answer.reason ? 'sent' : 'pending',
+    questionId: state.turns.filter((turn) => turn.kind === 'incoming').at(-1)
+      ?.id,
+    delivery: automatic ? 'sent' : 'pending',
+    ...(automatic ? { replyMode: 'auto', sentAt } : {}),
   });
 }
-export function createHikThread(id: HikId, autoReply: boolean): HikState {
+export function createHikThread(
+  id: HikId,
+  autoReply: boolean,
+  autoAccept = true,
+): HikState {
   const blank: HikState = {
     id,
     turns: [],
-    forwarded: id !== 'payment',
+    forwarded: autoAccept && id !== 'payment',
     tokens: [],
   };
   const incoming = addTurn(blank, {
@@ -450,10 +536,10 @@ export function createHikThread(id: HikId, autoReply: boolean): HikState {
     text: hikCases[id].initial,
   });
   return incoming.forwarded
-    ? reply(incoming, hikCases[id].initial, autoReply)
+    ? reply(incoming, hikCases[id].initial, autoReply && id !== 'policy')
     : incoming;
 }
-export function forwardOriginal(state: HikState, autoReply: boolean) {
+export function forwardOriginal(state: HikState, _autoReply: boolean) {
   if (state.forwarded) return state;
   const lastQuestion = state.turns
     .filter((turn) => turn.kind === 'incoming')
@@ -461,18 +547,26 @@ export function forwardOriginal(state: HikState, autoReply: boolean) {
   return reply(
     { ...state, forwarded: true },
     lastQuestion?.text ?? hikCases[state.id].initial,
-    state.id === 'payment' ? false : autoReply,
+    false,
   );
 }
 export function receiveQuestion(
   state: HikState,
   raw: string,
   autoReply: boolean,
+  autoAccept = true,
+  eventId?: string,
 ) {
   const text = raw.trim();
-  if (!text) return state;
-  const next = addTurn(state, { kind: 'incoming', text });
-  return state.forwarded ? reply(next, text, autoReply) : next;
+  const token = eventId ? 'incoming:' + eventId : undefined;
+  if (!text || (token && state.tokens.includes(token))) return state;
+  const received = token
+    ? { ...state, tokens: [...state.tokens, token] }
+    : state;
+  const next = addTurn(received, { kind: 'incoming', text });
+  return state.forwarded
+    ? reply(next, text, autoReply && autoAccept, new Date().toISOString())
+    : next;
 }
 export function askPrivately(
   state: HikState,
@@ -486,8 +580,71 @@ export function askPrivately(
     { ...state, tokens: token ? [...state.tokens, token] : state.tokens },
     { kind: 'private', text },
   );
-  if (!next.forwarded) return forwardOriginal(next, autoReply);
+  if (!next.forwarded) {
+    if (
+      /转交|交给小智|接手|帮我(?:处理|回复|准备|整理|生成)|请(?:处理|回复)/.test(
+        text,
+      )
+    )
+      return forwardOriginal(next, autoReply);
+    return addTurn(next, {
+      kind: 'answer',
+      delivery: 'private',
+      text: '这条原消息尚未转交。需要我拟稿时，请选择“转交给小智”。',
+    });
+  }
+  if (/确认(?:回传|发送)|直接(?:回传|发送|发给)|请(?:回传|发送)给/.test(text))
+    return addTurn(next, {
+      kind: 'answer',
+      delivery: 'private',
+      text: next.turns.some((turn) => turn.delivery === 'pending')
+        ? '请在事项详情核对接收对象和待发送内容，再确认模拟回传。'
+        : '当前没有待回传的草稿，可在原消息中查看已回传的内容。',
+    });
   if (next.id === 'report') return reportReply(next, text);
+  const polite = /客气|礼貌|委婉|语气柔和|语气温和/.test(text);
+  const replacement = text
+    .match(
+      /(?:把?回复|答复|措辞|文字|内容)?(?:改成|改为|写成|替换成|替换为)[：:\s]*[“「"](.+?)[”」"]/s,
+    )?.[1]
+    ?.trim();
+  if (polite || replacement) {
+    const pending = next.turns
+      .filter((turn) => turn.delivery === 'pending')
+      .at(-1);
+    const prior =
+      pending ??
+      sourceMessages(next)
+        .filter((turn) => turn.delivery === 'sent')
+        .at(-1);
+    if (!prior)
+      return addTurn(next, {
+        kind: 'answer',
+        delivery: 'private',
+        text: '还没有可修改的回复草稿。请先转交需要回复的原消息。',
+      });
+    const wording =
+      replacement ??
+      (prior.text.startsWith('您好，')
+        ? prior.text
+        : `您好，${prior.text.replaceAll('你', '您')}谢谢。`);
+    const updated = pending
+      ? editReply(next, pending.id, wording)
+      : addTurn(next, {
+          kind: 'answer',
+          text: wording,
+          clause: prior.clause,
+          delivery: 'pending',
+          reason: '补充回复待确认',
+        });
+    return addTurn(updated, {
+      kind: 'answer',
+      delivery: 'private',
+      text: pending
+        ? '回复草稿已调整，原消息保持原样。请核对措辞后再回传。'
+        : '上一条回复已模拟回传。新的补充回复已拟好，等待你核对。',
+    });
+  }
   const answer = consultation(next, text);
   if (/拟[一个条份]*回复|拟[一条句个]*答复|草拟|起草回复|回复写成/.test(text))
     return addTurn(next, { kind: 'answer', ...answer, delivery: 'pending' });
@@ -520,6 +677,8 @@ export function acceptReply(state: HikState, id: string) {
         ? {
             ...turn,
             delivery: 'sent' as const,
+            replyMode: 'manual' as const,
+            sentAt: new Date().toISOString(),
             sourceOrder: nextSourceOrder(state),
           }
         : turn,
@@ -529,9 +688,126 @@ export function acceptReply(state: HikState, id: string) {
 export function sourceMessages(state: HikState) {
   return state.turns
     .flatMap((turn, index) =>
-      turn.kind === 'incoming' || turn.delivery === 'sent'
+      turn.kind === 'incoming' ||
+      (turn.kind === 'answer' && turn.delivery === 'sent')
         ? [{ ...turn, sourceOrder: turn.sourceOrder ?? index + 1 }]
         : [],
     )
     .sort((a, b) => a.sourceOrder - b.sourceOrder);
+}
+
+/** Shared by the conversation, work view and expanded thread. */
+export function persistHik(state: HikState) {
+  localStorage.setItem(hikStorageKey(state.id), JSON.stringify(state));
+  if (typeof window !== 'undefined')
+    window.dispatchEvent(
+      new CustomEvent('caixiaozhi-employee-matter-changed', {
+        detail: state.id,
+      }),
+    );
+}
+export function applyHikInstruction(
+  id: HikId,
+  text: string,
+  token: string,
+  autoReply: boolean,
+  autoAccept = true,
+): string {
+  const current =
+    readSavedHik(id) ?? createHikThread(id, autoReply, autoAccept);
+  if (!token || !text.trim()) return '请说明需要小智处理的内容。';
+  if (current.tokens.includes(token))
+    return Object.hasOwn(current.instructionResults ?? {}, token)
+      ? current.instructionResults![token]!
+      : '这条指令已关联到原事项。';
+  const updated = askPrivately(current, text, autoReply, token);
+  const last = updated.turns.at(-1);
+  const result = last?.reportVersion
+    ? `研发部差旅报告已更新至第 ${last.reportVersion} 版。${last.text}请核对后回传。`
+    : last?.delivery === 'pending'
+      ? `给${hikCases[id].person}的回复草稿已整理，等待你核对。`
+      : (last?.text ?? '已关联到原事项。');
+  try {
+    persistHik({
+      ...updated,
+      instructionResults: { ...updated.instructionResults, [token]: result },
+    });
+  } catch {
+    return '浏览器未能保存本次修改，请检查可用空间后重试。';
+  }
+  return result;
+}
+
+export function initializeHikSources(
+  autoReply: boolean,
+  autoAccept = true,
+): void {
+  for (const id of Object.keys(hikCases) as HikId[]) {
+    if (!readSavedHik(id)) {
+      try {
+        localStorage.setItem(
+          hikStorageKey(id),
+          JSON.stringify(createHikThread(id, autoReply, autoAccept)),
+        );
+      } catch {
+        return;
+      }
+    }
+  }
+}
+
+export interface HikAutoReply {
+  id: string;
+  matter: HikId;
+  sentAt: string | null;
+  person: string;
+  channel: string;
+  question: string;
+  text: string;
+  basis: string;
+  replyMode: 'auto';
+}
+
+export function readAutoReplies(): HikAutoReply[] {
+  const records: HikAutoReply[] = [];
+  for (const matter of Object.keys(hikCases) as HikId[]) {
+    const thread = readSavedHik(matter);
+    if (!thread) continue;
+    const incoming = new Map<string, string>();
+    const { person, channel } = hikCases[matter];
+    let previousQuestion = '';
+    for (const turn of thread.turns) {
+      if (turn.kind === 'incoming') {
+        incoming.set(turn.id, turn.text);
+        previousQuestion = turn.text;
+      }
+      if (
+        turn.kind !== 'answer' ||
+        turn.delivery !== 'sent' ||
+        turn.replyMode !== 'auto'
+      )
+        continue;
+      const clause = turn.clause && clauses[turn.clause];
+      const parsed =
+        typeof turn.sentAt === 'string' ? Date.parse(turn.sentAt) : NaN;
+      records.push({
+        id: matter + ':' + turn.id,
+        matter,
+        person,
+        channel,
+        replyMode: 'auto',
+        question: turn.questionId
+          ? (incoming.get(turn.questionId) ?? '')
+          : previousQuestion,
+        text: turn.text,
+        basis: clause
+          ? `《${clause.name}》${clause.article}（${clause.version} 版）。${clause.text}`
+          : turn.expectsDetails
+            ? '原咨询缺少核定住宿标准所需的目的地或入住信息，已向同事询问。'
+            : '',
+        sentAt: Number.isFinite(parsed) ? new Date(parsed).toISOString() : null,
+      });
+    }
+  }
+  return records.sort((a, b) => (b.sentAt ?? '').localeCompare(a.sentAt ?? ''));
 }

@@ -1,14 +1,25 @@
-.agent-first .sidebar .sidebar-shortcut {
+.agent-first .sidebar .employee-entry {
+  display: flex;
+  align-items: center;
   flex: none;
+  width: 100%;
   min-height: 38px;
-  gap: 9px;
-  padding: 7px 11px;
+  gap: 10px;
+  padding: 7px 12px;
+  margin-bottom: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--enterprise-text);
+  text-align: left;
   font-size: 14px;
   font-weight: 500;
 }
 
-.agent-first .sidebar .employee-entry {
-  margin-bottom: 8px;
+.agent-first .sidebar .employee-entry[aria-current] {
+  color: var(--enterprise-ink);
+  font-weight: 650;
 }
 
 .agent-first .employee-entry img {
@@ -16,14 +27,41 @@
   flex: none;
 }
 
-.agent-first.mode-operations .sidebar .sidebar-shortcut {
+.agent-first.mode-operations .sidebar .employee-entry {
   width: 44px;
   justify-content: center;
   padding-inline: 0;
 }
 
+.agent-first.mode-operations .sidebar .employee-entry > span {
+  display: none;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .employee-entry:hover img {
+    animation: employee-avatar-lift 380ms ease-in-out;
+  }
+  .new-chat-trigger:hover .new-chat-pen {
+    transform-box: fill-box;
+    transform-origin: 20% 80%;
+    animation: new-chat-write 500ms ease-in-out;
+  }
+}
+
+@keyframes employee-avatar-lift {
+  0%, 100% { transform: translateY(0); }
+  45% { transform: translateY(-2px); }
+}
+
+@keyframes new-chat-write {
+  0%, 100% { transform: none; }
+  24% { transform: translate(-1px, 1px) rotate(-5deg); }
+  55% { transform: translate(1px, -1px) rotate(4deg); }
+  78% { transform: translate(0.5px, 0.5px) rotate(-2deg); }
+}
+
 @media (max-width: 640px), (pointer: coarse) {
-  .agent-first .sidebar .sidebar-shortcut {
+  .agent-first .sidebar .employee-entry {
     min-height: 44px;
   }
 }
@@ -37,6 +75,6 @@
 
 .agent-first.sidebar-collapsed
   .workspace-page[data-page='employee']
-  :is(.emp-header, .fin-top, .hik-header) {
+  :is(.ed-header, .emp-header, .fin-top, .hik-header) {
   padding-inline-start: 68px;
 }

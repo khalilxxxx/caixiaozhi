@@ -229,6 +229,17 @@ export function Button({
     </button>
   );
 }
+export function AddToChatButton({
+  onClick,
+}: {
+  onClick: () => void;
+}) {
+  return (
+    <Button variant="secondary" icon="chat" onClick={onClick}>
+      加入对话
+    </Button>
+  );
+}
 export function Badge({
   children,
   tone = 'neutral',

@@ -5,6 +5,7 @@ import { useWorkspace } from './workspace';
 import { Badge, Icon, Button } from './ui';
 import { DocumentResults, findWorkspaceDocument, materialBatchId } from './Documents';
 import { WorkDocumentIcon } from './WorkDocumentIcon';
+import { ResultSummaryCard, ResultTypeIcon } from './ResultSummaryCard';
 import { CatalogMark } from './CatalogMark';
 import { lastBoardScopeLabels } from './business-board-handoff';
 import { BusinessAnalysisCard } from './BusinessAnalysisResults';
@@ -744,14 +745,6 @@ export function Composer({
     </div>
   );
 }
-const resultIcons: Readonly<Record<string, string>> = {
-  materials: 'attach',
-  audit: 'shield',
-  rule: 'shield',
-  rules: 'shield',
-  knowledge: 'book',
-};
-
 function ResultMark({ card }: { card: ResultCard }) {
   const { data } = useWorkspace().state;
   const { kind, id } = card;
@@ -771,11 +764,7 @@ function ResultMark({ card }: { card: ResultCard }) {
   }
   // The expense summary result carries the run's ID, not the catalog asset ID.
   if (kind === 'tool') return <CatalogMark kind="app" id="expense-summary" />;
-  return (
-    <span className="result-icon">
-      <Icon name={resultIcons[kind] ?? 'file'} size={20} />
-    </span>
-  );
+  return <ResultTypeIcon kind={kind} />;
 }
 
 export function Result({
@@ -826,9 +815,13 @@ export function Result({
       </div>
     );
   return (
-    <button
-      className="result-card"
-      onClick={() =>
+    <ResultSummaryCard
+      mark={<ResultMark card={card} />}
+      title={card.title}
+      subtitle={card.subtitle}
+      status={card.status}
+      tone={card.tone}
+      onOpen={() =>
         card.kind === 'rules'
           ? w.navigate('rules')
           : w.openPanel({
@@ -838,21 +831,7 @@ export function Result({
               data: card.data,
             })
       }
-    >
-      <ResultMark card={card} />
-      <span className="result-text">
-        <span className="result-title">
-          <strong>{card.title}</strong>
-          {card.status && (
-            <Badge tone={card.tone ?? 'blue'}>{card.status}</Badge>
-          )}
-        </span>
-        {card.subtitle && (
-          <span className="result-subtitle">{card.subtitle}</span>
-        )}
-      </span>
-      <Icon name="chevron" size={16} className="result-arrow" />
-    </button>
+    />
   );
 }
 export function ChatPage({

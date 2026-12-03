@@ -563,11 +563,11 @@ export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skill
     <>
       <section className="help-section">
         <h3>与小智对话</h3>
-        <p>在会话里交代事项，或打开小智发来的事项查看材料、处理建议和待确认的操作。</p>
+        <p>在会话里交代报销、报告或制度咨询。打开相关事项可核对单据、补充凭证或确认回复。</p>
       </section>
       <section className="help-section">
         <h3>管理小智</h3>
-        <p>从右侧「工作详情」进入「管理小智」，查看职责、计划、个人记忆和授权。窄屏可从会话顶部打开工作详情。已有自动化任务及执行记录可从「查看定时任务」进入。</p>
+        <p>打开「管理小智」可调整职责、记忆与授权。在「计划与触发」中可以编辑定时任务、查看执行历史。</p>
       </section>
     </>
   );

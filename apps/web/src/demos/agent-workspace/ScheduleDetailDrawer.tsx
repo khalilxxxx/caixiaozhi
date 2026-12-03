@@ -21,6 +21,7 @@ const tabs: { id: ScheduleDetailTab; label: string }[] = [
 
 interface DrawerProps {
   task: ScheduledTask;
+  embedded?: boolean;
   tab: ScheduleDetailTab;
   onTabChange: (tab: ScheduleDetailTab) => void;
   onClose: () => void;
@@ -28,7 +29,7 @@ interface DrawerProps {
   onAction: (kind: 'toggle' | 'run' | 'delete') => void;
   pending: boolean;
   error?: string;
-  onOpenConversation: (id: string) => Promise<void>;
+  onOpenConversation?: (id: string) => Promise<void>;
 }
 
 function RunHistory({
@@ -80,7 +81,7 @@ function RunHistory({
   }, [task.id, task.lastRun?.id, task.lastRun?.status, retry]);
 
   const openConversation = async (run: Execution) => {
-    if (!run.taskId || opening) return;
+    if (!run.taskId || !onOpenConversation || opening) return;
     setOpening(run.id);
     setConversationError(null);
     try {
@@ -202,7 +203,7 @@ function RunHistory({
                           正在执行，结果将自动更新。
                         </p>
                       )}
-                      {run.taskId && (
+                      {run.taskId && onOpenConversation && (
                         <Button
                           variant="ghost"
                           disabled={opening !== null}
@@ -267,6 +268,10 @@ function ScheduleOverview({ task }: { task: ScheduledTask }) {
           {task.prompt || '暂无执行内容'}
         </p>
       </section>
+      <section>
+        <h3>结果与通知</h3>
+        <p className="schedule-detail-prompt">每次执行写入运行记录。产生关联会话后，可从运行记录查看回复、待确认事项或异常，并在消息中心查看通知。</p>
+      </section>
       {(task.createdAt || task.updatedAt) && (
         <section className="schedule-detail-dates">
           <dl className="schedule-detail-fields">
@@ -299,6 +304,7 @@ function ScheduleOverview({ task }: { task: ScheduledTask }) {
 
 export function ScheduleDetailDrawer({
   task,
+  embedded = false,
   tab,
   onTabChange,
   onClose,
@@ -315,37 +321,17 @@ export function ScheduleDetailDrawer({
 
   useLayoutEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
+    if (!embedded) dialog?.showModal();
     title.current?.focus({ preventScroll: true });
     return () => {
       dialog?.close();
     };
-  }, []);
+  }, [embedded]);
   useLayoutEffect(() => {
     body.current?.scrollTo({ top: 0 });
   }, [tab]);
 
-  return (
-    <dialog
-      ref={ref}
-      className="detail-dialog schedule-detail-drawer"
-      aria-labelledby={id + '-title'}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClick={(event) => {
-        if (event.target !== ref.current) return;
-        const bounds = event.currentTarget.getBoundingClientRect();
-        if (
-          event.clientX < bounds.left ||
-          event.clientX > bounds.right ||
-          event.clientY < bounds.top ||
-          event.clientY > bounds.bottom
-        )
-          onClose();
-      }}
-    >
+  const content = <>
       <header className="schedule-detail-heading">
         <div>
           <h2 ref={title} tabIndex={-1} id={id + '-title'}>
@@ -457,6 +443,41 @@ export function ScheduleDetailDrawer({
           {task.running ? '执行中' : '立即运行'}
         </Button>
       </footer>
+    </>;
+  if (embedded) return (
+    <section className="schedule-inline-detail" aria-labelledby={id + '-title'}
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}>
+      {content}
+    </section>
+  );
+  return (
+    <dialog
+      ref={ref}
+      className="detail-dialog schedule-detail-drawer"
+      aria-labelledby={id + '-title'}
+      onCancel={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }}
+      onClick={(event) => {
+        if (event.target !== ref.current) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (
+          event.clientX < bounds.left ||
+          event.clientX > bounds.right ||
+          event.clientY < bounds.top ||
+          event.clientY > bounds.bottom
+        )
+          onClose();
+      }}
+    >
+      {content}
     </dialog>
   );
 }

@@ -376,7 +376,7 @@ function periodLabel(draft: SubmissionDraft) {
     : '日期待补充';
 }
 
-function SubmissionStages({ stage }: { stage: 0 | 1 | 2 }) {
+export function SubmissionStages({ stage }: { stage: 0 | 1 | 2 }) {
   return (
     <ol className="sf-stages" aria-label="办理阶段">
       {['完善单据', '核对提交', '办理结果'].map((label, index) => (

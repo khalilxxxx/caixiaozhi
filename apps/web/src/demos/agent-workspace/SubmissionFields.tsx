@@ -100,7 +100,7 @@ function newId(prefix: string) {
   return `${prefix}-${globalThis.crypto.randomUUID()}`;
 }
 
-function FormField({
+export function FormField({
   label,
   required = false,
   error,
@@ -128,7 +128,7 @@ function FormField({
   );
 }
 
-function FormSection({
+export function FormSection({
   title,
   action,
   children,
