@@ -12,6 +12,7 @@ export type PageId =
   | 'home'
   | 'chat'
   | 'history'
+  | 'digital-employee'
   | 'documents'
   | 'submission'
   | 'rules'

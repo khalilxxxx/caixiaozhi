@@ -8,10 +8,18 @@ import {
 import { pendingQuestion, questionState } from './question-model';
 import { messageInline, parseMessageMarkdown } from './message-markdown';
 import { visibleMessageCards } from './submission-conversation';
+import type {
+  DigitalEmployeeTab,
+  ProposalItem,
+} from './digital-employee-model';
 import type { ChatMessage, Task, WorkspaceState } from './workspace';
 
 export type NotificationKind =
-  'confirmation' | 'error' | 'reply' | 'automation';
+  | 'confirmation'
+  | 'error'
+  | 'reply'
+  | 'automation'
+  | 'delegate_confirm';
 
 export interface WorkspaceNotification {
   id: string;
@@ -22,11 +30,17 @@ export interface WorkspaceNotification {
   timestamp: number | null;
   unread: boolean;
   replyId: string | null;
+  delegateTarget?: {
+    tab: DigitalEmployeeTab;
+    targetKind: ProposalItem['targetKind'];
+    targetId: string;
+  };
 }
 
 interface NotificationSource {
   tasks: Task[];
   data?: WorkspaceState['data'];
+  proposals?: ProposalItem[];
   readReplies?: ReadonlyMap<string, string> | null;
 }
 
@@ -55,12 +69,35 @@ function notificationTime(task: Task, message?: ChatMessage): number | null {
 export function buildWorkspaceNotifications({
   tasks,
   data = {},
+  proposals = [],
   readReplies,
   readIds,
 }: NotificationSource & {
   readIds?: ReadonlySet<string>;
 }): WorkspaceNotification[] {
   const items: WorkspaceNotification[] = [];
+  for (const proposal of proposals) {
+    if (proposal.status !== 'pending') continue;
+    const id = JSON.stringify(['digital-employee', proposal.id, proposal.updatedAt]);
+    items.push({
+      id,
+      taskId: '',
+      kind: 'delegate_confirm',
+      title: proposal.title,
+      detail: preview(proposal.summary),
+      timestamp: proposal.updatedAt,
+      unread: !readIds?.has(id),
+      replyId: null,
+      delegateTarget: {
+        tab:
+          proposal.targetKind === 'hiklink' || proposal.targetKind === 'collab'
+            ? 'inbox'
+            : 'overview',
+        targetKind: proposal.targetKind,
+        targetId: proposal.targetId,
+      },
+    });
+  }
   const seen = new Set<string>();
   for (const task of tasks) {
     if (seen.has(task.id)) continue;

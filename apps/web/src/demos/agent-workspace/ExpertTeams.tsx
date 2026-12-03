@@ -457,6 +457,15 @@ export function ExpertDirectory({
   const byConnector = new Map<string, TeamConnector>();
   for (const team of teams)
     for (const c of team.connectors) byConnector.set(c.id, c);
+  if (!byConnector.has('hiklink')) {
+    byConnector.set('hiklink', {
+      id: 'hiklink',
+      name: 'HIKLINK 协同通道',
+      status: 'available',
+      scope:
+        '本地模拟通道：接收授权工作消息、生成回复草稿与任务成果、推送确认提醒；对外发送须经本人确认并校验接收人数据权限。',
+    });
+  }
   const needle = search.trim().toLocaleLowerCase();
   const visibleTeams = teams.filter(
     (t) =>

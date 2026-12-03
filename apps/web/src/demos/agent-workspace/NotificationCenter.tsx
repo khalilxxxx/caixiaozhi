@@ -9,6 +9,7 @@ const notificationTypes: Record<WorkspaceNotification['kind'], { icon: string; l
   error: { icon: 'error-circle', label: '办理异常' },
   reply: { icon: 'chat', label: '小智回复' },
   automation: { icon: 'clock', label: '自动化' },
+  delegate_confirm: { icon: 'delegate', label: '数字员工 · 待确认' },
 };
 
 type NotificationCenterProps = {

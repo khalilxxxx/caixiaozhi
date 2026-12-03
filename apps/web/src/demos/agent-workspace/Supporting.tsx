@@ -8,20 +8,26 @@ import {
   type PanelSpec,
 } from './workspace';
 import { Icon, Button, Badge, Field, Empty } from './ui';
+import { digitalEmployeeActions } from './digital-employee-model';
 import type { GenericDocument } from '../document-query/document-model';
 export const apps: { id: PageId; label: string; icon: string; keywords?: string[] }[] = [
+  {
+    id: 'digital-employee',
+    label: '我的数字员工',
+    icon: 'delegate',
+    keywords: ['数字分身', '自动化', '定时任务', '定时预审', '职责', '记忆', 'HIKLINK'],
+  },
   { id: 'submission', label: '智能提单', icon: 'file' },
   { id: 'documents', label: '单据进展', icon: 'clock' },
   { id: 'analysis', label: '数据分析', icon: 'chart' },
   { id: 'rules', label: '规则中心', icon: 'shield' },
   { id: 'skills', label: '能力中心', icon: 'spark' },
   { id: 'light-apps', label: '轻应用', icon: 'layout' },
-  { id: 'schedules', label: '自动化', icon: 'clock', keywords: ['定时任务', '定时预审'] },
   { id: 'todos', label: '我的工作', icon: 'tasks' },
   { id: 'knowledge', label: '制度知识', icon: 'book' },
   { id: 'files', label: '材料与文件', icon: 'folder' },
 ];
-export const workspaceApps: PageId[] = ['skills', 'light-apps', 'schedules'];
+export const workspaceApps: PageId[] = ['digital-employee', 'skills', 'light-apps'];
 export const frequentAppStorageKey = 'cx.agent.frequent-apps';
 const defaultFrequentApps: PageId[] = ['todos', 'rules', 'analysis'];
 const configurableApps = apps.filter((app) => !workspaceApps.includes(app.id));
@@ -558,16 +564,65 @@ export function NotificationsPanel() {
   );
 }
 export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skillsContext?: boolean; onClose?: () => void; toolPanel?: { kind: string | null; toolId?: string } } = {}) {
+  const w = useWorkspace();
   const area = catalogArea(location.hash);
   if (skillsContext || area) return <SkillsGuide area={area || 'skills'} onClose={onClose} toolPanel={toolPanel} />;
-  if (location.hash.split('?')[0] === '#schedules') return <>
+  const currentRoute = location.hash.split('?')[0];
+  if (currentRoute === '#digital-employee' || currentRoute === '#schedules') return <>
     <section className="help-section">
-      <h3>执行时间</h3>
-      <p>任务按北京时间执行。关闭浏览器后，电脑和本地服务仍需保持运行。错过计划时间超过 15 分钟时，运行记录会标记为「已错过」。</p>
+      <h3>我的数字员工</h3>
+      <ol>
+        <li>「工作概览」汇总待本人确认的报销草稿、HIKLINK 回复草稿与补料协同结果，点击卡片在右侧抽屉完成核对。</li>
+        <li>「职责与计划」整合了事件触发职责与原有定时任务，可按项勾选允许执行的操作；正式提交、审批与敏感回复由服务端固定要求本人确认。</li>
+        <li>「个人记忆」仅保存习惯、表达偏好、统计口径与协作经验；金额阈值与审核条件请前往规则中心配置。</li>
+      </ol>
     </section>
     <section className="help-section">
-      <h3>查看结果</h3>
-      <p>展开任务的「运行记录」可查看结果。遇到需要确认的事项，从该条记录打开会话即可继续处理。</p>
+      <h3>场景事件模拟（本地前端演示）</h3>
+      <p>当前分支为前端界面原型，HIKLINK 通道与外部业务事件采用本地模拟数据；可使用下方按钮触发不同业务事件检验界面流转。</p>
+      <div className="de-help-sim-list">
+        <Button
+          icon="plane"
+          onClick={() => {
+            digitalEmployeeActions.simulateEvent('trip_ended');
+            w.notify('已模拟触发「南京客户调研差旅结束」，新增待确认报销草稿');
+            onClose?.();
+          }}
+        >
+          触发：南京客户调研差旅刚结束（故事一）
+        </Button>
+        <Button
+          icon="shield"
+          onClick={() => {
+            digitalEmployeeActions.simulateEvent('hiklink_restricted');
+            w.notify('已模拟跨部门群聊索取研发部明细，权限校验已拦截');
+            onClose?.();
+          }}
+        >
+          触发：HIKLINK 跨部门越权数据索取（权限拦截）
+        </Button>
+        <Button
+          icon="check"
+          onClick={() => {
+            digitalEmployeeActions.simulateEvent('collab_returned');
+            w.notify('已模拟林晓分身回传客户拜访证明并完成自动重审');
+            onClose?.();
+          }}
+        >
+          触发：申请人分身回传客户拜访证明（故事三）
+        </Button>
+        <Button
+          variant="ghost"
+          icon="refresh"
+          onClick={() => {
+            digitalEmployeeActions.simulateEvent('reset');
+            w.notify('已重置数字员工演示场景数据');
+            onClose?.();
+          }}
+        >
+          重置数字员工初始场景
+        </Button>
+      </div>
     </section>
   </>;
   if (location.hash === '#todos') return <>
@@ -583,8 +638,8 @@ export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skill
     </section>
     <section className="help-section">
       <h3>预审设置</h3>
-      <p>规则由规则中心管理。预审计划、执行时间与运行记录可在定时任务中查看。</p>
-      <a href="#schedules" onClick={onClose}>前往定时任务</a>
+      <p>规则由规则中心管理。预审计划、执行时间与运行记录可在「我的数字员工 → 职责与计划」中查看。</p>
+      <a href="#digital-employee?tab=duties" onClick={onClose}>前往职责与计划</a>
     </section>
   </>;
   if (location.hash.split('?')[0] === '#analysis') return <>
@@ -663,7 +718,7 @@ export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skill
       <section className="help-section">
         <h3>会话与应用</h3>
         <p>
-          在「能力中心」选择会话技能、专家团和连接器，在「轻应用」打开独立应用，在「自动化」管理定时任务。打开「全部工具」可配置侧栏的常用应用。从「最近会话」继续处理已有事项。
+          在「我的数字员工」管理持续职责、定时任务、协同收件箱、个人记忆与授权，在「能力中心」选择会话技能、专家团和连接器，在「轻应用」打开独立应用。打开「全部工具」可配置侧栏的常用应用。从「最近会话」继续处理已有事项。
         </p>
       </section>
       <section className="help-section">

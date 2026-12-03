@@ -162,6 +162,11 @@
   color: #52688c;
 }
 
+.notification-type-icon[data-kind='delegate_confirm'] {
+  background: #fff2ef;
+  color: #c84336;
+}
+
 .notification-copy {
   display: grid;
   gap: 4px;

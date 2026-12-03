@@ -195,6 +195,25 @@ export function Icon({
         <path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7" />
       </>
     ),
+    delegate: (
+      <>
+        <circle cx="9.5" cy="7.5" r="3.5" />
+        <path d="M3.5 19.5c0-3.1 2.7-5.5 6-5.5s6 2.4 6 5.5" />
+        <path d="m17.5 6.5 1 2.2 2.2 1-2.2 1-1 2.2-1-2.2-2.2-1 2.2-1Z" />
+      </>
+    ),
+    pause: (
+      <>
+        <rect x="6" y="4.5" width="4" height="15" rx="1" />
+        <rect x="14" y="4.5" width="4" height="15" rx="1" />
+      </>
+    ),
+    send: (
+      <>
+        <path d="M21 3 10 14" />
+        <path d="m21 3-7 18-4-7-7-4Z" />
+      </>
+    ),
   };
   return (
     <svg

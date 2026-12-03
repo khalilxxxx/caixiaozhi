@@ -74,7 +74,11 @@ import { CapabilityCenter } from './CapabilityCenter';
 import { CatalogHeading } from './CatalogHeading';
 import { catalogArea } from './skills-catalog-model';
 import { ConversationHistory } from './ConversationHistory';
-import { ScheduledTasksPage } from './ScheduledTasks';
+import {
+  DigitalEmployeePage,
+  type ExternalDigitalEmployeeDrawer,
+} from './DigitalEmployeePage';
+import { useDigitalEmployeeStore } from './digital-employee-model';
 import { TranslationPanel } from './TranslationPanel';
 import { SkillArtifactPanel } from './SkillArtifactPanel';
 import { Composer, Home, ChatPage } from './Chat';
@@ -147,6 +151,7 @@ const pageTitles: Record<PageId, string> = {
   home: '新会话',
   chat: '会话',
   history: '全部对话',
+  'digital-employee': '我的数字员工',
   documents: '单据进展',
   submission: '智能提单',
   rules: '规则中心',
@@ -154,7 +159,7 @@ const pageTitles: Record<PageId, string> = {
   skills: '能力中心',
   'light-apps': '轻应用',
   todos: '我的工作',
-  schedules: '自动化',
+  schedules: '我的数字员工',
   knowledge: '制度知识',
   files: '材料与文件',
 };
@@ -168,6 +173,7 @@ function readPage(): PageId {
   const area = catalogArea(location.hash);
   if (area) return area;
   const p = location.hash.slice(1).split('?')[0] as PageId;
+  if (p === 'schedules') return 'digital-employee';
   return Object.hasOwn(pageTitles, p) ? p : 'home';
 }
 function makeTask(title = '新会话'): Task {
@@ -349,10 +355,14 @@ export default function App() {
     state.tasks,
     readingTask,
   );
+  const digitalEmployee = useDigitalEmployeeStore();
+  const [externalDeDrawer, setExternalDeDrawer] =
+    useState<ExternalDigitalEmployeeDrawer | null>(null);
   const notifications = useWorkspaceNotifications({
     ready,
     tasks: state.tasks,
     data: state.data,
+    proposals: digitalEmployee.proposals,
     readReplies,
     openTaskId: readingTask?.id,
   });
@@ -777,9 +787,44 @@ export default function App() {
   }
   function openNotification(item: WorkspaceNotification) {
     markNotificationRead(item.id);
+    if (item.delegateTarget) {
+      const { tab, targetKind, targetId } = item.delegateTarget;
+      navigate(
+        'digital-employee',
+        tab === 'overview' ? 'digital-employee' : `digital-employee?tab=${tab}`,
+      );
+      if (targetKind === 'submission') {
+        openPanel({ kind: 'submission', id: targetId, title: '差旅报销草稿' });
+      } else if (targetKind === 'audit') {
+        openPanel({ kind: 'audit', id: targetId, title: '待办单据' });
+      } else {
+        setExternalDeDrawer({
+          kind: targetKind,
+          id: targetId,
+          nonce: Date.now(),
+        });
+      }
+      return;
+    }
     selectTask(item.taskId);
     requestAnimationFrame(() => {
       document.getElementById('workspace-main')?.focus({ preventScroll: true });
+    });
+  }
+  function continueInChatFromDelegate(prompt: string) {
+    setDraftTarget(null);
+    setState((s) => ({ ...s, activeTask: null }));
+    setPanel(null);
+    setHomeInput(prompt);
+    setHomeCapability('analysis');
+    setHomeExpertTeamName(null);
+    navigate('home');
+    requestAnimationFrame(() => {
+      const field = document.getElementById(
+        'message-input',
+      ) as HTMLTextAreaElement | null;
+      field?.focus();
+      field?.setSelectionRange(field.value.length, field.value.length);
     });
   }
   function openPanel(next: PanelSpec) {
@@ -1608,6 +1653,9 @@ export default function App() {
   const workDoc: WorkDocument | undefined = isWorkDossier
     ? findWorkDocument(state.data, panel.id!)
     : undefined;
+  const pendingDelegateCount = digitalEmployee.proposals.filter(
+    (p) => p.status === 'pending',
+  ).length;
   function sidebarApp(id: PageId) {
     const app = apps.find((item) => item.id === id);
     if (!app) return null;
@@ -1626,6 +1674,14 @@ export default function App() {
       >
         <Icon name={app.icon} size={17} />
         <span>{app.label}</span>
+        {id === 'digital-employee' && pendingDelegateCount > 0 && (
+          <span
+            className="nav-item-badge"
+            aria-label={`${pendingDelegateCount} 项待确认`}
+          >
+            {pendingDelegateCount}
+          </span>
+        )}
       </button>
     );
   }
@@ -1979,9 +2035,9 @@ export default function App() {
             </div>
           ) : (
             <div className={`page-container${page === 'todos' ? ' work-inbox-page' : page === 'documents' ? ' document-progress-page' : ''}`}>
-              {page === 'skills' || page === 'light-apps' || page === 'schedules' ? (
+              {page === 'skills' || page === 'light-apps' ? (
                 <CatalogHeading area={page} />
-              ) : page === 'documents' || page === 'analysis' ? null : (
+              ) : page === 'documents' || page === 'analysis' || page === 'digital-employee' || page === 'schedules' ? null : (
                 <div className="page-heading">
                   <h1>{pageTitles[page]}</h1>
                   {page === 'submission' && (
@@ -2000,6 +2056,18 @@ export default function App() {
                   tasks={state.tasks}
                   onSelect={selectTask}
                 />
+              ) : page === 'digital-employee' || page === 'schedules' ? (
+                <DigitalEmployeePage
+                  externalDrawer={externalDeDrawer}
+                  onContinueInChat={continueInChatFromDelegate}
+                  onOpenConversation={async (id) => {
+                    await flushWorkspace();
+                    const snapshot = await readWorkspace();
+                    if (!snapshot.state.tasks.some((task) => task.id === id))
+                      throw new Error('关联会话已不存在或不可查看。');
+                    selectTask(id);
+                  }}
+                />
               ) : page === 'documents' ? (
                 <DocumentsPage />
               ) : page === 'files' ? (
@@ -2014,14 +2082,6 @@ export default function App() {
                 <CapabilityCenter />
               ) : page === 'light-apps' ? (
                 <SkillsPage area="light-apps" />
-              ) : page === 'schedules' ? (
-                <ScheduledTasksPage onOpenConversation={async (id) => {
-                  await flushWorkspace();
-                  const snapshot = await readWorkspace();
-                  if (!snapshot.state.tasks.some((task) => task.id === id))
-                    throw new Error('关联会话已不存在或不可查看。');
-                  selectTask(id);
-                }} />
               ) : page === 'todos' ? (
                 <AuditPanel
                   panel={{ kind: 'audit', id: 'batch', title: '我的工作' }}
