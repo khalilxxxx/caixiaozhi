@@ -19,16 +19,19 @@ import { HikThread } from './HikThreads';
 import EmployeeSettings from './EmployeeSettings';
 import {
   employeeRoute,
-  hikIds,
   matchMatter,
   matters,
   readEmployee,
   type MainTurn,
   type MatterId,
 } from './employee-model';
+import { EmployeeDetailsButton, EmployeeShell } from './EmployeeShell';
+import { reportFigures } from './hik-model';
 import './employee.css';
 
 const mark = '/agent-assets/xiaozhi-employee.svg';
+const figures = reportFigures();
+const formatAmount = new Intl.NumberFormat('zh-CN');
 const hikIcon = '/agent-assets/hiklink-icon.png';
 const allIds = Object.keys(matters) as MatterId[];
 const initialNotes = {
@@ -71,7 +74,8 @@ export default function EmployeeWorkspace({
     token: string;
     id: MatterId;
   }>();
-  const [index, setIndex] = useState<'hik' | 'all' | null>(null);
+  const [index, setIndex] = useState(false);
+  const [initialDetail, setInitialDetail] = useState<MatterId>();
   const [forwardText, setForwardText] = useState<string>();
   const indexDialog = useRef<HTMLDialogElement>(null);
   const indexOpener = useRef<HTMLElement | null>(null);
@@ -94,8 +98,12 @@ export default function EmployeeWorkspace({
     else if (!index && indexDialog.current?.open) indexDialog.current.close();
   }, [index]);
   useEffect(() => {
-    setIndex(null);
+    setIndex(false);
   }, [hash]);
+
+  useEffect(() => {
+    if (initialDetail && initialDetail === matter) setInitialDetail(undefined);
+  }, [initialDetail, matter]);
 
   const updateSummary = useCallback(
     (text: string) => {
@@ -108,18 +116,19 @@ export default function EmployeeWorkspace({
     },
     [matter],
   );
-  function choose(id: MatterId, input?: string) {
-    setIndex(null);
+  function choose(id: MatterId, input?: string, detail = false) {
+    setInitialDetail(detail ? id : undefined);
+    setIndex(false);
     setInitialMessage(input ? { id, text: input, token: uuid() } : undefined);
     location.hash = 'employee?thread=' + id;
   }
-  function openIndex(which: 'hik' | 'all', opener: HTMLElement, text?: string) {
+  function openIndex(opener: HTMLElement, text?: string) {
     indexOpener.current = opener;
     setForwardText(text);
-    setIndex(which);
+    setIndex(true);
   }
   function closeIndex() {
-    setIndex(null);
+    setIndex(false);
     requestAnimationFrame(() => indexOpener.current?.focus());
   }
   function scrollToLatest() {
@@ -224,13 +233,14 @@ export default function EmployeeWorkspace({
       : (['expense', 'report'] as const);
   const pending =
     matter && initialMessage?.id === matter ? initialMessage : undefined;
-  const hasNews = Boolean(state.notices.report || state.notices.expense);
   return (
     <section className="employee-space" aria-label="你的小智工作区">
       {settings ? (
         <EmployeeSettings
           state={state}
-          onBack={goHome}
+          onBack={() => {
+            location.hash = matter ? 'employee?thread=' + matter : 'employee';
+          }}
           onSchedules={onSchedules}
           setAutoReply={(autoReply) =>
             setState((prev) => ({ ...prev, autoReply }))
@@ -239,305 +249,237 @@ export default function EmployeeWorkspace({
             setState((prev) => ({ ...prev, priority }))
           }
         />
-      ) : matter === 'travel' || matter === 'expense' ? (
-        <FinanceThread
-          key={matter}
-          id={matter}
-          onBack={goHome}
-          onSummary={updateSummary}
-          initialMessage={pending}
-        />
-      ) : matter ? (
-        <HikThread
-          key={matter}
-          id={matter}
-          autoReply={state.autoReply}
-          onBack={goHome}
-          onSummary={updateSummary}
-          initialMessage={pending}
-        />
       ) : (
-        <>
-          <header className="emp-header">
-            <div className="emp-header-title">
-              <img className="emp-header-mark" src={mark} alt="" />
-              <h1>你的小智</h1>
-              <span className="emp-data-label">示例数据</span>
-            </div>
-            <div className="emp-header-actions">
-              <ContextHelp />
-              <button
-                type="button"
-                className="emp-manage"
-                onClick={() => {
-                  location.hash = 'employee?view=settings';
+        <EmployeeShell
+          autoReply={state.autoReply}
+          onOpen={(id) => choose(id)}
+          onSettings={() => {
+            location.hash =
+              'employee?view=settings' + (matter ? '&thread=' + matter : '');
+          }}
+        >
+          {matter === 'travel' || matter === 'expense' ? (
+            <FinanceThread
+              openDraft={initialDetail === matter}
+              key={matter}
+              id={matter}
+              onBack={goHome}
+              onSummary={updateSummary}
+              initialMessage={pending}
+            />
+          ) : matter ? (
+            <HikThread
+              openReport={initialDetail === matter}
+              key={matter}
+              id={matter}
+              autoReply={state.autoReply}
+              onBack={goHome}
+              onSummary={updateSummary}
+              initialMessage={pending}
+            />
+          ) : (
+            <>
+              <header className="ed-header">
+                <h1>你的小智</h1>
+                <div className="ed-header-actions">
+                  <ContextHelp />
+                  <EmployeeDetailsButton />
+                </div>
+              </header>
+              <div
+                ref={scroller}
+                className="emp-stream"
+                onScroll={(e) => {
+                  savedScroll.current = e.currentTarget.scrollTop;
                 }}
               >
-                <Icon name="settings" size={15} />
-                管理小智
-              </button>
-            </div>
-          </header>
-          <div
-            ref={scroller}
-            className="emp-stream"
-            onScroll={(e) => {
-              savedScroll.current = e.currentTarget.scrollTop;
-            }}
-          >
-            <div className="emp-stream-inner">
-              <div className="emp-dateline">
-                <span />
-                12 月 3 日<span />
-              </div>
-              <div className="emp-prior-message">
-                <span>
-                  帮我跟进上海出差的报销。研发部的差旅分析有进展也告诉我。
-                </span>
-              </div>
-              <div className="emp-brief">
-                <img
-                  className="emp-greeting-mascot"
-                  src="/agent-assets/xiaozhi-ready.webp"
-                  alt=""
-                />
-                <div>
-                  <h2>吴侠，有新进展。</h2>
-                  <p>
-                    {hasNews
-                      ? '这是这两件事的最新办理情况。'
-                      : '研发部的差旅分析初稿整理好了。上次上海出差的报销也备好了，还差一份住宿凭证。'}
-                  </p>
-                </div>
-              </div>
-              <div className="emp-deliverables">
-                {ordered.map((id) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={'emp-deliverable emp-' + id}
-                    onClick={() => choose(id)}
+                <div className="emp-stream-inner">
+                  <div className="ed-dateline">12 月 3 日 · 示例会话</div>
+                  {ordered.map((id) => {
+                    const isReport = id === 'report';
+                    const question = isReport
+                      ? '研发部 11 月的差旅分析，整理好了吗？'
+                      : '上海那次出差的报销，也帮我跟一下。';
+                    const answer = isReport
+                      ? `初稿整理好了。研发部 11 月共 ${figures.trips} 笔差旅，合计 ${formatAmount.format(figures.total)} 元。其中住宿费 ${formatAmount.format(figures.lodging)} 元，是支出最多的一项。`
+                      : '行程和费用已经整理进报销草稿了，还差一份住宿凭证。补齐后就能核对提交。';
+                    return (
+                      <div className="ed-exchange" key={id}>
+                        <div className="ed-user-message">
+                          <p>{question}</p>
+                        </div>
+                        <div className="ed-answer">
+                          <p>{state.notices[id] || answer}</p>
+                          <button
+                            type="button"
+                            className="ed-task-link"
+                            onClick={() => choose(id, undefined, true)}
+                          >
+                            <span
+                              className={
+                                isReport
+                                  ? 'ed-doc-icon is-report'
+                                  : 'ed-doc-icon'
+                              }
+                            >
+                              <Icon
+                                name={isReport ? 'chart' : 'file'}
+                                size={15}
+                              />
+                            </span>
+                            <span>{matterTitle(id)}</span>
+                            <Icon name="chevron" size={13} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div
+                    className="emp-main-turns"
+                    role="log"
+                    aria-label="主会话消息"
                   >
-                    <span className="emp-paper" aria-hidden="true">
-                      <Icon
-                        name={id === 'report' ? 'chart' : 'wallet'}
-                        size={21}
-                      />
-                      <i />
-                      <i />
-                    </span>
-                    <span className="emp-artifact-body">
-                      <span className="emp-origin">
-                        {id === 'report' ? (
-                          <>
-                            <img src={hikIcon} alt="HIKLINK" /> 研发管理群
-                          </>
-                        ) : (
-                          <>
-                            <Icon name="plane" size={12} /> 行程与票据
-                          </>
+                    {state.messages.map((msg) => (
+                      <div key={msg.id} className={'emp-main-turn ' + msg.role}>
+                        {msg.role === 'assistant' && (
+                          <img src={mark} alt="小智" />
                         )}
-                      </span>
-                      <strong>{matterTitle(id)}</strong>
-                      <small>{state.notices[id] || initialNotes[id]}</small>
-                    </span>
-                    <Icon name="chevron" size={16} />
-                  </button>
-                ))}
-              </div>
-              <div className="emp-incoming">
-                <div className="emp-thread-heading">
-                  <h3>
-                    <img src={hikIcon} alt="" />
-                    HIKLINK 沟通
-                  </h3>
-                  <button
-                    type="button"
-                    onClick={(e) => openIndex('hik', e.currentTarget)}
-                  >
-                    全部消息 <Icon name="chevron" size={13} />
-                  </button>
-                </div>
-                {(['standard', 'policy'] as const).map((id) => (
-                  <button
-                    type="button"
-                    className="emp-incoming-row"
-                    key={id}
-                    onClick={() => choose(id)}
-                  >
-                    <span
-                      className={'emp-person emp-person-' + id}
-                      aria-hidden="true"
-                    >
-                      {id === 'standard' ? '陈' : '林'}
-                    </span>
-                    <span>
-                      <strong>{matters[id].source}</strong>
-                      <small>{state.notices[id] || matters[id].preview}</small>
-                    </span>
-                    <Icon name="chevron" size={14} />
-                  </button>
-                ))}
-              </div>
-              <div
-                className="emp-main-turns"
-                role="log"
-                aria-label="主会话消息"
-              >
-                {state.messages.map((msg) => (
-                  <div key={msg.id} className={'emp-main-turn ' + msg.role}>
-                    {msg.role === 'assistant' && <img src={mark} alt="小智" />}
-                    <div>
-                      <p>{msg.text}</p>
-                      {msg.newApplication && (
-                        <a className="emp-text-action" href="#submission">
-                          前往智能提单 <Icon name="chevron" size={14} />
-                        </a>
-                      )}
-                      {msg.matter && (
-                        <button
-                          type="button"
-                          className="emp-text-action"
-                          onClick={() => choose(msg.matter!)}
-                        >
-                          继续办理 <Icon name="chevron" size={14} />
-                        </button>
-                      )}
-                      {msg.choices && (
-                        <button
-                          type="button"
-                          className="emp-text-action"
-                          onClick={(e) =>
-                            openIndex('all', e.currentTarget, msg.request)
-                          }
-                        >
-                          选择事项 <Icon name="chevron" size={14} />
-                        </button>
-                      )}
-                    </div>
+                        <div>
+                          <p>{msg.text}</p>
+                          {msg.newApplication && (
+                            <a className="emp-text-action" href="#submission">
+                              前往智能提单 <Icon name="chevron" size={14} />
+                            </a>
+                          )}
+                          {msg.matter && (
+                            <button
+                              type="button"
+                              className="emp-text-action"
+                              onClick={() => choose(msg.matter!)}
+                            >
+                              继续办理 <Icon name="chevron" size={14} />
+                            </button>
+                          )}
+                          {msg.choices && (
+                            <button
+                              type="button"
+                              className="emp-text-action"
+                              onClick={(e) =>
+                                openIndex(e.currentTarget, msg.request)
+                              }
+                            >
+                              选择事项 <Icon name="chevron" size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </div>
               </div>
-            </div>
-          </div>
-          <div className="emp-composer-wrap">
-            <form className="emp-composer" onSubmit={send}>
-              <textarea
-                aria-label="给你的小智发消息"
-                ref={textBox}
-                rows={2}
-                placeholder="给小智交代工作，或追问进展…"
-                value={state.draft}
-                onChange={(e) =>
-                  setState((prev) => ({ ...prev, draft: e.target.value }))
-                }
-                onKeyDown={(e) => {
-                  if (
-                    e.key === 'Enter' &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing &&
-                    e.keyCode !== 229
-                  ) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
+              <div className="emp-composer-wrap">
+                <form className="emp-composer" onSubmit={send}>
+                  <button
+                    type="button"
+                    className="ed-associate"
+                    title="关联事项"
+                    aria-label="关联事项"
+                    onClick={(e) => openIndex(e.currentTarget)}
+                  >
+                    <Icon name="plus" size={20} />
+                  </button>
+                  <textarea
+                    aria-label="给你的小智发消息"
+                    ref={textBox}
+                    rows={1}
+                    placeholder="给你的小智发消息…"
+                    value={state.draft}
+                    onChange={(e) =>
+                      setState((prev) => ({ ...prev, draft: e.target.value }))
+                    }
+                    onKeyDown={(e) => {
+                      if (
+                        e.key === 'Enter' &&
+                        !e.shiftKey &&
+                        !e.nativeEvent.isComposing &&
+                        e.keyCode !== 229
+                      ) {
+                        e.preventDefault();
+                        e.currentTarget.form?.requestSubmit();
+                      }
+                    }}
+                  />
+                  <button
+                    className="emp-send"
+                    type="submit"
+                    aria-label="发送给小智"
+                    disabled={!state.draft.trim()}
+                  >
+                    <Icon name="up" size={18} />
+                  </button>
+                </form>
+              </div>
+              <dialog
+                ref={indexDialog}
+                className="emp-index"
+                aria-labelledby="emp-index-title"
+                onCancel={(e) => {
+                  e.preventDefault();
+                  closeIndex();
+                }}
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    if (
+                      e.clientX < rect.left ||
+                      e.clientX > rect.right ||
+                      e.clientY < rect.top ||
+                      e.clientY > rect.bottom
+                    )
+                      closeIndex();
                   }
                 }}
-              />
-              <div className="emp-composer-tools">
-                <button
-                  type="button"
-                  onClick={(e) => openIndex('all', e.currentTarget)}
-                >
-                  <Icon name="tasks" size={15} />
-                  关联事项
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setState((prev) => ({
-                      ...prev,
-                      draft: prev.draft
-                        ? prev.draft
-                        : '帮我准备下周去' + cities.travel + '的出差申请。',
-                    }));
-                    textBox.current?.focus();
-                  }}
-                >
-                  <Icon name="plane" size={15} />
-                  智能提单
-                </button>
-                <button
-                  className="emp-send"
-                  type="submit"
-                  aria-label="发送给小智"
-                  disabled={!state.draft.trim()}
-                >
-                  <Icon name="up" size={18} />
-                </button>
-              </div>
-            </form>
-          </div>
-          <dialog
-            ref={indexDialog}
-            className="emp-index"
-            aria-labelledby="emp-index-title"
-            onCancel={(e) => {
-              e.preventDefault();
-              closeIndex();
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                const rect = e.currentTarget.getBoundingClientRect();
-                if (
-                  e.clientX < rect.left ||
-                  e.clientX > rect.right ||
-                  e.clientY < rect.top ||
-                  e.clientY > rect.bottom
-                )
-                  closeIndex();
-              }
-            }}
-          >
-            <header>
-              <h2 id="emp-index-title">
-                {index === 'hik' ? 'HIKLINK 消息' : '关联事项'}
-              </h2>
-              <button
-                className="emp-icon-button"
-                type="button"
-                aria-label="关闭事项列表"
-                onClick={closeIndex}
               >
-                <Icon name="close" size={17} />
-              </button>
-            </header>
-            {(index === 'hik' ? hikIds : allIds).map((id) => (
-              <button
-                className="emp-index-row"
-                type="button"
-                key={id}
-                onClick={() => choose(id, forwardText)}
-              >
-                {id === 'expense' || id === 'travel' ? (
-                  <span className="emp-index-mark">
-                    <Icon
-                      name={id === 'expense' ? 'wallet' : 'plane'}
-                      size={20}
-                    />
-                  </span>
-                ) : (
-                  <img src={hikIcon} alt="" />
-                )}
-                <span>
-                  <small>{matters[id].source}</small>
-                  <strong>{matterTitle(id)}</strong>
-                  <span>{state.notices[id] || matters[id].preview}</span>
-                </span>
-                <Icon name="chevron" size={15} />
-              </button>
-            ))}
-          </dialog>
-        </>
+                <header>
+                  <h2 id="emp-index-title">关联事项</h2>
+                  <button
+                    className="emp-icon-button"
+                    type="button"
+                    aria-label="关闭事项列表"
+                    onClick={closeIndex}
+                  >
+                    <Icon name="close" size={17} />
+                  </button>
+                </header>
+                {allIds.map((id) => (
+                  <button
+                    className="emp-index-row"
+                    type="button"
+                    key={id}
+                    onClick={() => choose(id, forwardText)}
+                  >
+                    {id === 'expense' || id === 'travel' ? (
+                      <span className="emp-index-mark">
+                        <Icon
+                          name={id === 'expense' ? 'wallet' : 'plane'}
+                          size={20}
+                        />
+                      </span>
+                    ) : (
+                      <img src={hikIcon} alt="" />
+                    )}
+                    <span>
+                      <small>{matters[id].source}</small>
+                      <strong>{matterTitle(id)}</strong>
+                      <span>{state.notices[id] || matters[id].preview}</span>
+                    </span>
+                    <Icon name="chevron" size={15} />
+                  </button>
+                ))}
+              </dialog>
+            </>
+          )}
+        </EmployeeShell>
       )}
     </section>
   );

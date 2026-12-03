@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { ContextHelp } from '../ContextHelp';
+import { EmployeeDetailsButton } from './EmployeeShell';
 import { Icon } from '../ui';
 import hotelSample from '../invoice-samples/SAMPLE-BX-004-v1-mixed-hotel.webp';
 import {
@@ -23,9 +24,11 @@ import type {
   FinanceProof,
   FinanceState,
 } from './finance-model';
+import { notifyEmployeeMatterChanged } from './employee-queue';
 import './finance.css';
 
 interface Props {
+  openDraft?: boolean;
   id: FinanceId;
   onBack: () => void;
   initialMessage?: { text: string; token: string };
@@ -139,13 +142,19 @@ function ProofLink({ proof }: { proof: FinanceProof }) {
   );
 }
 
-function FinanceMatter({ id, initialMessage, onBack, onSummary }: Props) {
+function FinanceMatter({
+  id,
+  initialMessage,
+  onBack,
+  onSummary,
+  openDraft,
+}: Props) {
   const travel = id === 'travel';
   const title = financeNames[id];
   const [state, setState] = useState(() => readFinanceState(id));
   const live = useRef(state);
   const memoryOnly = useRef(false);
-  const [panel, setPanel] = useState(() => panelWasOpen(id));
+  const [panel, setPanel] = useState(() => openDraft || panelWasOpen(id));
   const [checked, setChecked] = useState(false);
   const [fileError, setFileError] = useState('');
   const [reading, setReading] = useState(false);
@@ -170,6 +179,7 @@ function FinanceMatter({ id, initialMessage, onBack, onSummary }: Props) {
     if (next === before) return next;
     try {
       localStorage.setItem(financeStorageKey(id), JSON.stringify(next));
+      notifyEmployeeMatterChanged(id);
       memoryOnly.current = false;
       setSaveError('');
     } catch {
@@ -194,7 +204,13 @@ function FinanceMatter({ id, initialMessage, onBack, onSummary }: Props) {
     } catch {
       /* Draft persists separately. */
     }
-    if (!open) requestAnimationFrame(() => panelTrigger.current?.focus());
+    if (!open)
+      requestAnimationFrame(() => {
+        const target = panelTrigger.current?.isConnected
+          ? panelTrigger.current
+          : feed.current?.querySelector<HTMLButtonElement>('.fin-card');
+        target?.focus();
+      });
   }
 
   useEffect(() => {
@@ -360,6 +376,7 @@ function FinanceMatter({ id, initialMessage, onBack, onSummary }: Props) {
           <span>{state.receipt ? '提交回执' : '单据草稿'}</span>
         </button>
         <ContextHelp />
+        <EmployeeDetailsButton />
       </header>
       {saveError && (
         <div role="alert" className="fin-save-error">

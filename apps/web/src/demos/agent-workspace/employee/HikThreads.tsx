@@ -7,11 +7,14 @@ import {
 } from 'react';
 import { Icon } from '../ui';
 import { ContextHelp } from '../ContextHelp';
+import { EmployeeDetailsButton } from './EmployeeShell';
 import {
   acceptReply,
   askPrivately,
   clauses,
   createHikThread,
+  hikStorageKey as storageKey,
+  readSavedHik as saved,
   editReply,
   forwardOriginal,
   hikCases,
@@ -23,9 +26,11 @@ import {
   type HikState,
   type HikTurn,
 } from './hik-model';
+import { notifyEmployeeMatterChanged } from './employee-queue';
 import './hik.css';
 
 interface Props {
+  openReport?: boolean;
   id: HikId;
   autoReply: boolean;
   onBack: () => void;
@@ -40,26 +45,10 @@ const sourceIcon = '/agent-assets/hiklink-icon.png';
 const employeeIcon = '/agent-assets/xiaozhi-employee.svg';
 const money = (v: number) =>
   new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 }).format(v);
-const storageKey = (id: HikId) => `cx.employee.hik.v1.${id}`;
-function saved(id: HikId): HikState | undefined {
-  try {
-    const raw = JSON.parse(
-      localStorage.getItem(storageKey(id)) || 'null',
-    ) as HikState | null;
-    if (
-      raw &&
-      raw.id === id &&
-      Array.isArray(raw.turns) &&
-      Array.isArray(raw.tokens)
-    )
-      return raw;
-  } catch {
-    /* Browser storage can be disabled. Keep this session usable. */
-  }
-}
 function save(state: HikState) {
   try {
     localStorage.setItem(storageKey(state.id), JSON.stringify(state));
+    notifyEmployeeMatterChanged(state.id);
   } catch {
     /* State is still available in memory. */
   }
@@ -168,12 +157,21 @@ function ReportDetail({
 export function HikThread(props: Props) {
   return <Thread key={props.id} {...props} />;
 }
-function Thread({ id, autoReply, onBack, initialMessage, onSummary }: Props) {
+function Thread({
+  id,
+  autoReply,
+  onBack,
+  initialMessage,
+  onSummary,
+  openReport,
+}: Props) {
   const item = hikCases[id];
   const [state, setState] = useState(
     () => saved(id) ?? createHikThread(id, autoReply),
   );
-  const [panel, setPanel] = useState<Panel | null>(null);
+  const [panel, setPanel] = useState<Panel | null>(() =>
+    openReport && id === 'report' ? { kind: 'report' } : null,
+  );
   const [input, setInput] = useState(() =>
     getDraft(`${storageKey(id)}.private`),
   );
@@ -247,7 +245,14 @@ function Thread({ id, autoReply, onBack, initialMessage, onSummary }: Props) {
   }
   function close() {
     setPanel(null);
-    requestAnimationFrame(() => launcher.current?.focus());
+    requestAnimationFrame(() => {
+      const target = launcher.current?.isConnected
+        ? launcher.current
+        : feed.current
+            ?.closest('.hik-thread')
+            ?.querySelector<HTMLButtonElement>('.hik-header-action');
+      target?.focus();
+    });
   }
   function updatePrivate(value: string) {
     setInput(value);
@@ -325,6 +330,7 @@ function Thread({ id, autoReply, onBack, initialMessage, onSummary }: Props) {
           <span>查看原消息</span>
         </button>
         <ContextHelp />
+        <EmployeeDetailsButton />
       </header>
       <div className="hik-body">
         <div className="hik-conversation">

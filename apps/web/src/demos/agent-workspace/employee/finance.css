@@ -41,14 +41,15 @@
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
-  min-height: 72px;
-  padding: 15px clamp(16px, 3vw, 36px);
-  border-bottom: 1px solid var(--fin-line);
+  min-height: 62px;
+  padding: 7px clamp(15px, 2.5vw, 26px);
 }
 .fin-top .help-trigger {
   position: static;
   inset: auto;
   flex-shrink: 0;
+  border: 0;
+  background: transparent;
 }
 .fin-title {
   flex: 1;
@@ -120,15 +121,15 @@
 }
 .fin-transcript,
 .fin-composer {
-  width: min(100%, 800px);
+  width: min(100%, 740px);
   margin-inline: auto;
-  padding-inline: clamp(18px, 4vw, 48px);
+  padding-inline: clamp(22px, 4vw, 58px);
 }
 .fin-transcript {
   display: flex;
   flex-direction: column;
-  gap: 25px;
-  padding-block: 32px 18px;
+  gap: 19px;
+  padding-block: clamp(16px, 4vh, 40px) 22px;
 }
 .fin-turn {
   display: flex;
@@ -137,8 +138,8 @@
 }
 .fin-avatar {
   flex: 0 0 auto;
-  width: 30px;
-  height: 33px;
+  width: 28px;
+  height: 28px;
   object-fit: contain;
 }
 .fin-turn-content {
@@ -152,8 +153,13 @@
   font-weight: 600;
 }
 .fin-turn-content > p {
+  width: fit-content;
+  max-width: min(100%, 520px);
   margin: 5px 0 0;
-  color: var(--fin-ink);
+  padding: 10px 15px;
+  border-radius: 17px 17px 17px 5px;
+  background: #f3f3f1;
+  color: #30332f;
   font-size: 14px;
   line-height: 1.75;
   overflow-wrap: anywhere;
@@ -170,9 +176,9 @@
   text-align: end;
 }
 .fin-user p {
-  padding: 8px 13px;
-  border-radius: 12px 4px 12px 12px;
-  background: #edf2f5;
+  border-radius: 17px 17px 5px 17px;
+  color: #243449;
+  background: #e5edf7;
 }
 .fin-card {
   display: block;
@@ -276,26 +282,30 @@
 }
 .fin-composer {
   flex-shrink: 0;
-  padding-block: 12px 23px;
+  padding-block: 10px clamp(18px, 3.5vh, 36px);
 }
 .fin-composer > div {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding: 9px 10px 9px 15px;
+  min-height: 54px;
+  padding: 8px 8px 8px 16px;
   background: #fff;
-  border: 1px solid #cdd7dd;
-  border-radius: 12px;
+  border: 1px solid #d9dcd7;
+  border-radius: 27px;
+  box-shadow: 0 2px 10px #1f2b240a;
 }
 .fin-composer > div:focus-within {
-  border-color: #81a0b4;
+  border-color: #94a794;
+  box-shadow: 0 0 0 1px #94a794;
 }
 .fin-composer textarea {
   flex: 1;
   min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 5px 0;
+  min-height: 36px;
+  max-height: 110px;
+  padding: 7px 0;
+  field-sizing: content;
   resize: none;
   background: transparent;
   color: var(--fin-ink);
@@ -306,15 +316,15 @@
 }
 .fin-send {
   flex: none;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
   color: white;
-  background: var(--fin-action);
+  background: #303632;
 }
 .fin-send:disabled {
-  background: #d0d9df;
-  color: #627584;
+  background: #edf0ed;
+  color: #777f77;
   opacity: 1 !important;
 }
 .fin-panel {
@@ -585,7 +595,7 @@
   }
   .fin-transcript,
   .fin-composer {
-    padding-inline: 12px;
+    padding-inline: 15px;
   }
   .fin-transcript {
     padding-top: 20px;
@@ -601,7 +611,11 @@
     padding: 12px 11px 9px;
   }
   .fin-composer {
-    padding-block: 8px 14px;
+    padding-block: 6px 12px;
+  }
+  .fin-composer > div {
+    min-height: 50px;
+    padding: 6px 6px 6px 14px;
   }
   .fin-panel-body,
   .fin-panel-actions,

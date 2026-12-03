@@ -1,11 +1,14 @@
-.agent-first .sidebar .employee-entry {
+.agent-first .sidebar .sidebar-shortcut {
   flex: none;
-  min-height: 40px;
+  min-height: 38px;
   gap: 9px;
-  margin-bottom: 6px;
   padding: 7px 11px;
-  color: var(--enterprise-ink);
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.agent-first .sidebar .employee-entry {
+  margin-bottom: 8px;
 }
 
 .agent-first .employee-entry img {
@@ -13,10 +16,16 @@
   flex: none;
 }
 
-.agent-first.mode-operations .sidebar .employee-entry {
-  width: 40px;
+.agent-first.mode-operations .sidebar .sidebar-shortcut {
+  width: 44px;
   justify-content: center;
   padding-inline: 0;
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .agent-first .sidebar .sidebar-shortcut {
+    min-height: 44px;
+  }
 }
 
 .agent-first .workspace-page[data-page='employee'] .help-trigger {

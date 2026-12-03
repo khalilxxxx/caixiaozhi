@@ -1714,7 +1714,16 @@ export default function App() {
           </div>
           <button
             type="button"
-            className={`nav-item employee-entry ${employeeCurrent ? 'active' : ''}`}
+            className="nav-item sidebar-shortcut new-chat-trigger"
+            onClick={newTask}
+            title="新建会话"
+          >
+            <Icon name="xiaozhi" size={20} />
+            <span>新建会话</span>
+          </button>
+          <button
+            type="button"
+            className={`nav-item sidebar-shortcut employee-entry ${employeeCurrent ? 'active' : ''}`}
             title="你的小智"
             aria-label="你的小智"
             aria-current={employeeCurrent ? (page === 'employee' ? 'page' : 'location') : undefined}
@@ -1723,17 +1732,8 @@ export default function App() {
               closePanel();
             }}
           >
-            <img src="/agent-assets/xiaozhi-employee.svg" width={24} height={24} alt="" />
+            <img src="/agent-assets/xiaozhi-employee.svg" width={20} height={20} alt="" />
             <span>你的小智</span>
-          </button>
-          <button
-            type="button"
-            className="new-task new-chat-trigger"
-            onClick={newTask}
-            title="新建会话"
-          >
-            <Icon name="xiaozhi" size={21} />
-            <span>新建会话</span>
           </button>
           <div className="sidebar-scroll">
             <nav className="nav-group sidebar-apps" aria-label="应用导航">

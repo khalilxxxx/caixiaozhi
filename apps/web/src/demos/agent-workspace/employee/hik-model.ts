@@ -9,6 +9,7 @@ export interface HikTurn {
   clause?: ClauseId;
   reportVersion?: number;
   sourceOrder?: number;
+  expectsDetails?: boolean;
 }
 export interface HikReport {
   id: string;
@@ -21,6 +22,32 @@ export interface HikState {
   forwarded: boolean;
   report?: HikReport;
   tokens: string[];
+}
+
+export const hikStorageKey = (id: HikId) => `cx.employee.hik.v1.${id}`;
+export function readSavedHik(id: HikId): HikState | undefined {
+  try {
+    const raw = JSON.parse(
+      localStorage.getItem(hikStorageKey(id)) || 'null',
+    ) as HikState | null;
+    if (
+      raw &&
+      raw.id === id &&
+      Array.isArray(raw.turns) &&
+      raw.turns.length > 0 &&
+      raw.turns.every(
+        (turn) =>
+          turn &&
+          typeof turn.id === 'string' &&
+          typeof turn.text === 'string' &&
+          ['incoming', 'private', 'answer'].includes(turn.kind),
+      ) &&
+      Array.isArray(raw.tokens)
+    )
+      return raw;
+  } catch {
+    /* Browser storage can be disabled. Keep this session usable. */
+  }
 }
 
 export const hikCases = {
@@ -258,7 +285,7 @@ function lodgingContext(state: HikState): LodgingContext {
 function consultation(
   state: HikState,
   question: string,
-): Pick<HikTurn, 'text' | 'clause' | 'reason'> {
+): Pick<HikTurn, 'text' | 'clause' | 'reason' | 'expectsDetails'> {
   if (
     /特批|破例|豁免|通融|免批|免说明|不用.{0,6}说明|指定.{0,4}酒店|超标.{0,4}(全额|全报)|丢了|丢失|找不到|没有发票|无票|没[有带拿]票/.test(
       question,
@@ -319,6 +346,7 @@ function consultation(
     if (!city)
       return {
         text: '这次出差去哪个城市、几个人入住？我按目的地帮你核对住宿标准。',
+        expectsDetails: true,
       };
     if (city !== '上海' && city !== '北京')
       return {
@@ -329,6 +357,7 @@ function consultation(
     if (guests !== undefined && guests !== 1 && !perPerson)
       return {
         text: '多人合住时，住宿标准按每人每晚核对。请补充每人每晚分摊的金额或实际分摊依据。',
+        expectsDetails: true,
         clause: 'standard',
       };
     if (!price)
@@ -470,7 +499,11 @@ export function editReply(state: HikState, id: string, text: string) {
     ...state,
     turns: state.turns.map((turn) =>
       turn.id === id && turn.delivery === 'pending'
-        ? { ...turn, text: text.trim() }
+        ? {
+            ...turn,
+            text: text.trim(),
+            expectsDetails: turn.text === text.trim() && turn.expectsDetails,
+          }
         : turn,
     ),
   };

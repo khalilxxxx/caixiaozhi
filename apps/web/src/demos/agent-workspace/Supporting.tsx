@@ -567,7 +567,7 @@ export function HelpPanel({ skillsContext = false, onClose, toolPanel }: { skill
       </section>
       <section className="help-section">
         <h3>管理小智</h3>
-        <p>打开「管理小智」查看职责、计划、个人记忆和授权。已有自动化任务及执行记录可从「查看定时任务」进入。</p>
+        <p>从右侧「工作详情」进入「管理小智」，查看职责、计划、个人记忆和授权。窄屏可从会话顶部打开工作详情。已有自动化任务及执行记录可从「查看定时任务」进入。</p>
       </section>
     </>
   );

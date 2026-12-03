@@ -54,8 +54,11 @@ const path = require('node:path');
     async function openAutomation() {
       await employee.click();
       await expect(page).toHaveURL(/#employee$/);
+      await expect(page.getByRole('heading', { name: '你的小智', exact: true, level: 1 })).toBeVisible();
       if (page.viewportSize().width > 640)
         await expect(employee).toHaveAttribute('aria-current', 'page');
+      const details = page.getByRole('button', { name: '打开工作详情', exact: true });
+      if (await details.isVisible()) await details.click();
       await page.getByRole('button', { name: '管理小智', exact: true }).click();
       await expect(page).toHaveURL(/#employee\?view=settings$/);
       await page.getByRole('button', { name: '查看定时任务', exact: true }).click();

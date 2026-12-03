@@ -2,7 +2,13 @@
 
 ## 产品入口
 
-在现有 Agent 工作区左侧品牌下增加“你的小智”。入口参考 Dot 的小尺寸彩色圆形标记，沿用小智的猫耳、蓝白面屏和双眼。保留原首页和新建会话。HIKLINK 来源、消息详情及回传使用用户提供的 HikLink 应用图标。
+将“你的小智”放在左侧“新建会话”正下方，与其他常驻入口对齐。入口参考 Dot 的小尺寸彩色圆形标记，沿用小智的猫耳、蓝白面屏和双眼。保留原首页和新建会话。HIKLINK 来源、消息详情及回传使用用户提供的 HikLink 应用图标。
+
+## 对话与工作详情
+
+桌面默认展示左侧导航、中间对话与右侧工作详情。主对话采用左右消息气泡，报告和草稿以回复下方的附件入口打开，底部保留单行输入框。右栏展示个人资料、“管理小智”入口和全部事项，按实际草稿、消息及回传记录区分待办理、待确认、跟进中和已处理。打开报告、原消息或提单草稿时，业务详情临时占用右侧空间。窄屏从会话顶部打开工作详情，关闭后保留原对话与输入。
+
+布局参考 Dot 的公开桌面对话与资料侧栏。财务事项的分组和配置入口依据本项目业务设计。[Dot 官方任务与记忆界面示意](https://learn.chatgpt.com/docs/dots/tasks-and-memory)
 
 ## 日常协作
 
@@ -34,7 +40,7 @@ pnpm --filter @caixiaozhi/web exec vite --config vite.agent.config.ts --port 532
 ```sh
 pnpm check:demo:agent
 pnpm build:demo:agent
-pnpm exec vitest run tests/unit/agent-*.spec.ts tests/unit/digital-employee-finance.spec.ts tests/unit/employee-hik-threads.spec.ts tests/unit/business-conversation-report.spec.ts
+pnpm exec vitest run tests/unit/agent-*.spec.ts tests/unit/digital-employee-finance.spec.ts tests/unit/employee-hik-threads.spec.ts tests/unit/employee-queue.spec.ts tests/unit/business-conversation-report.spec.ts
 node scripts/test-digital-employee-browser.cjs
 ```
 
