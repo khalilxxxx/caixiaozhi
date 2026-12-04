@@ -1198,7 +1198,7 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
     )
       return;
     workspace.openPanel(submissionPanel(id, { requestId: result.request.id }));
-    if (announce) {
+    if (announce && !workspace.employeeWorkspace) {
       workspace.setTaskStatus('本地已受理');
       workspace.message(
         `本地业务服务已受理，单号 ${result.receipt.businessId}。`,
@@ -1429,7 +1429,7 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
             </Section>
           ))}
         <div className="rs-panel-actions">
-          <Button
+          {!workspace.employeeWorkspace && <Button
             icon="link"
             onClick={() => {
               workspace.attach({
@@ -1442,7 +1442,7 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
             }}
           >
             加入对话
-          </Button>
+          </Button>}
           <Button
             variant="primary"
             icon="refresh"
@@ -1739,7 +1739,7 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
       )}
       {!editingExpense && (
         <div className="rs-panel-actions sf-primary-actions">
-          <Button
+          {!workspace.employeeWorkspace && <Button
             variant="ghost"
             icon="link"
             disabled={editingExpense || busy}
@@ -1755,7 +1755,7 @@ function ExistingSubmissionPanel({ panel }: { panel: PanelSpec }) {
             }}
           >
             加入对话
-          </Button>
+          </Button>}
           <span className="rs-grow" />
           <Button disabled={editingExpense || busy} onClick={save}>
             保存草稿

@@ -223,6 +223,25 @@ export function ScheduledTasksPage({
       `${item.name} ${item.prompt}`.toLocaleLowerCase().includes(search) &&
       (filter === 'all' || item.enabled === (filter === 'enabled')),
   );
+  const listActions = <>
+          <button
+            type="button"
+            className="icon-btn schedule-refresh"
+            aria-label="刷新任务列表"
+            title="刷新任务列表"
+            disabled={loading}
+            onClick={() => void load()}
+          >
+            <Icon name="refresh" size={16} />
+          </button>
+          <Button
+            variant="primary"
+            icon="plus"
+            onClick={() => setEditor({ item: null })}
+          >
+            新建任务
+          </Button>
+  </>;
   return (
     <div className="schedules-page" ref={pageRef}>
       {notice && <p className="schedule-notice" role="status">{notice}</p>}
@@ -251,23 +270,7 @@ export function ScheduledTasksPage({
               onChange={(e) => setQuery(e.target.value)}
             />
           </label>
-          <button
-            type="button"
-            className="icon-btn schedule-refresh"
-            aria-label="刷新任务列表"
-            title="刷新任务列表"
-            disabled={loading}
-            onClick={() => void load()}
-          >
-            <Icon name="refresh" size={16} />
-          </button>
-          <Button
-            variant="primary"
-            icon="plus"
-            onClick={() => setEditor({ item: null })}
-          >
-            新建任务
-          </Button>
+          {!embedded && listActions}
         </div>
       </div>
       {error && (
@@ -342,6 +345,7 @@ export function ScheduledTasksPage({
         </div>
       )}
       </div>
+      {embedded && !selected && <footer className="ew-drawer-footer">{listActions}</footer>}
       {detail && selected && (
         <ScheduleDetailDrawer
           key={selected.id}

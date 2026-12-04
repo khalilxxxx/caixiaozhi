@@ -1,570 +1,847 @@
 import {
-  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type FormEvent,
 } from 'react';
-import { ContextHelp } from '../ContextHelp';
-import { Badge, Icon } from '../ui';
-import { ResultSummaryCard } from '../ResultSummaryCard';
-import { EmployeeMatterMark } from './EmployeeMatterMark';
-import { FinanceDetail } from './FinanceThread';
+import { DetailPanelHeader } from '../DetailPanelHeader';
+import { Badge, Button, Icon } from '../ui';
+import { ResultSummaryCard, ResultTypeIcon } from '../ResultSummaryCard';
+import EmployeeSettings, { type SettingsTab } from './EmployeeSettings';
+import { EmployeeItemView, ItemMark } from './EmployeeItemView';
 import {
-  applyFinanceInstruction,
-  createFinanceMatter,
-  isFinanceId,
-} from './finance-model';
-import { HikDetail } from './HikThreads';
-import { HikAutoReplies } from './HikAutoReplies';
-import {
-  applyHikInstruction,
-  initializeHikSources,
-  readAutoReplies,
-  reportFigures,
-  requestsReportGeneration,
-} from './hik-model';
-import EmployeeSettings from './EmployeeSettings';
-import {
-  employeeRoute,
-  employeeHash,
-  readEmployee,
-  subscribeEmployee,
-  updateEmployee,
-  type EmployeeState,
-  type MainTurn,
-  type MatterId,
-  type EmployeePanel,
-} from './employee-model';
-import { EmployeeDetailsButton, EmployeeShell } from './EmployeeShell';
-import {
-  queueStatusTone,
-  readEmployeeQueue,
-  subscribeEmployeeQueue,
-  type QueueItem,
-} from './employee-queue';
-import { resolveInstruction } from './employee-commands';
-import { reconcileEmployeeFeed } from './employee-feed';
-import './employee.css';
+  employeeApi,
+  employeeTime,
+  errorText,
+  itemStatusNames,
+  refreshEmployee,
+  ruleStatusNames,
+  sourceNames,
+  useEmployeeState,
+  type EmployeeItem,
+  type EmployeeItemSummary,
+  type EmployeeRule,
+  type EmployeeSource,
+} from './employee-service';
+import { useArchivePage } from './employee-archive';
+import './employee-workbench.css';
 
-const mark = '/agent-assets/xiaozhi-employee.svg';
-const figures = reportFigures();
-const subscribeRoute = (listener: () => void) => {
-  window.addEventListener('hashchange', listener);
-  return () => window.removeEventListener('hashchange', listener);
+type List =
+  'overview' | 'attention' | 'following' | 'archive' | 'hik' | 'channel';
+interface Location {
+  view: List;
+  id?: string;
+  manage?: SettingsTab;
+}
+const listTitles = {
+  overview: '工作概览',
+  attention: '待处理',
+  following: '正在跟进',
+  archive: '已办归档',
+  hik: 'HIKLINK 协作',
+  channel: 'HIKLINK 私聊',
 };
-const turn = (
-  role: MainTurn['role'],
-  text: string,
-  more: Partial<MainTurn> = {},
-): MainTurn => ({ id: crypto.randomUUID(), role, text, ...more });
-
-function MatterLink({
+function initialRoute(): Location {
+  const query = new URLSearchParams(location.hash.split('?')[1]);
+  const requested = query.get('view');
+  const manage = query.get('manage');
+  return {
+    view:
+      requested && Object.hasOwn(listTitles, requested)
+        ? (requested as List)
+        : 'overview',
+    id: query.get('item') ?? query.get('thread') ?? undefined,
+    manage:
+      location.hash === '#schedules' || manage === 'schedules'
+        ? 'schedules'
+        : manage
+          ? manage === 'connections'
+            ? 'contacts'
+            : 'rules'
+          : undefined,
+  };
+}
+// 兼容已经保存的旧通知，仅补全助手的通用提示，不改写用户的对话。
+function cardMessage(text: string, item: EmployeeItemSummary) {
+  if (text === '有一笔单据流转到你，需要你核对审批。')
+    return '《' + item.title + '》已流转到你，请核对预审结果并审批。';
+  if (
+    text === '我已根据这条私聊准备未提交的出差申请，请核对行程和事由。' &&
+    item.origin?.senderName
+  )
+    return (
+      item.origin.senderName +
+      '希望与你安排出差。我已准备《' +
+      item.title +
+      '》，请核对行程和事由。'
+    );
+  if (text === '已关联获批行程并准备报销草稿，请补充实际费用和凭证。')
+    return (
+      '「' +
+      item.title.replace(/ · 费用报销$/, '') +
+      '」行程已结束，我已准备报销草稿，请补充实际费用和凭证。'
+    );
+  if (
+    item.origin?.event === 'returned' &&
+    item.status === 'attention' &&
+    text === item.summary
+  )
+    return (
+      '《' + item.title.replace(/ · 补充报销材料$/, '') + '》已退回。' + text
+    );
+  if (text === '已准备未提交草稿，请核对后继续填写。')
+    return '我已准备《' + item.title + '》草稿，请核对后继续填写。';
+  return text;
+}
+function readDraft() {
+  try {
+    return sessionStorage.getItem('cx.employee.composer.v2') ?? '';
+  } catch {
+    return '';
+  }
+}
+const wideScreen = () => window.matchMedia('(min-width:1100px)').matches;
+function ItemRow({
   item,
-  onOpen,
-  card = false,
+  onClick,
 }: {
-  item: QueueItem;
-  onOpen: (id: MatterId) => void;
-  card?: boolean;
+  item: EmployeeItemSummary;
+  onClick: () => void;
 }) {
   return (
-    <ResultSummaryCard
-      mark={<EmployeeMatterMark id={item.id} />}
-      title={item.title}
-      subtitle={card ? item.summary : item.action}
-      status={item.status}
-      tone={queueStatusTone(item)}
-      onOpen={() => onOpen(item.id)}
-    />
+    <button
+      className="ew-row"
+      type="button"
+      data-item-id={item.id}
+      onClick={onClick}
+    >
+      <ItemMark item={item} />
+      <span className="ew-row-copy">
+        <strong>{item.title}</strong>
+        <small>
+          {item.source === 'hiklink' &&
+          typeof item.origin?.senderName === 'string'
+            ? item.origin.senderName + ' · '
+            : ''}
+          {sourceNames[item.source]}
+        </small>
+      </span>
+      <Icon name="chevron" size={14} />
+    </button>
   );
 }
-
 export default function EmployeeWorkspace({
+  onOpenBusiness,
   onOpenConversation,
 }: {
-  onOpenConversation: (id: string) => Promise<void>;
+  onOpenBusiness?: (item: EmployeeItem) => void;
+  onOpenConversation?: (id: string) => Promise<void>;
 }) {
-  const hash = useSyncExternalStore(subscribeRoute, () => location.hash);
-  const { panel, settings } = employeeRoute(hash);
-  const state = useSyncExternalStore(
-    subscribeEmployee,
-    readEmployee,
-    readEmployee,
+  const { state, error: connectionError } = useEmployeeState();
+  const [route, setRoute] = useState(initialRoute);
+  const [manager, setManager] = useState<SettingsTab | undefined>(route.manage);
+  const [ruleId, setRuleId] = useState<string>();
+  const [wide, setWide] = useState(wideScreen);
+  const [showRail, setShowRail] = useState(
+    () => wideScreen() || !!route.id || route.view !== 'overview',
   );
-  const [sourcesReady, setSourcesReady] = useState(false);
-  const initial = useRef(state);
-  useEffect(() => {
-    initializeHikSources(initial.current.autoReply, initial.current.hikDuty);
-    setSourcesReady(true);
-  }, []);
-  const snapshot = useCallback(
-    () =>
-      JSON.stringify({
-        items: readEmployeeQueue(state.autoReply, state.hikDuty),
-        records: readAutoReplies(),
-      }),
-    [state.autoReply, state.hikDuty],
-  );
-  const data = useSyncExternalStore(subscribeEmployeeQueue, snapshot, snapshot);
-  const { items: queue, records } = useMemo(
-    () =>
-      JSON.parse(data) as {
-        items: QueueItem[];
-        records: ReturnType<typeof readAutoReplies>;
-      },
-    [data],
-  );
-  const job = state.reportJob;
-  const items = useMemo(
-    () =>
-      job
-        ? queue.map((item): QueueItem =>
-            item.id === 'report'
-              ? {
-                  ...item,
-                  group: 'following',
-                  phase: 'active',
-                  status: '正在汇总明细',
-                  summary: '正在整理本期差旅费用。',
-                }
-              : item,
-          )
-        : queue,
-    [queue, job],
-  );
-  useEffect(() => {
-    if (sourcesReady)
-      updateEmployee((prev) => reconcileEmployeeFeed(prev, items, records));
-  }, [items, records, sourcesReady]);
-  const lookup = (id?: MatterId) => items.find((i) => i.id === id);
-  const refItem = lookup(state.context);
-  const selected =
-    panel && panel !== 'auto-replies' ? lookup(panel) : undefined;
-  const [returnToDigest, setReturnToDigest] = useState(false);
-  const [picker, setPicker] = useState<true | MainTurn>();
-  const pickerDialog = useRef<HTMLDialogElement>(null);
-  const prompt = useRef<HTMLTextAreaElement>(null);
+  const [actionId, setActionId] = useState<string>();
+  const actionDialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const node = actionDialog.current;
+    if (actionId && node && !node.open) node.showModal();
+  }, [actionId]);
+  const [query, setQuery] = useState('');
+  const [source, setSource] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [lookup, setLookup] = useState<EmployeeItem>();
+  const [lookupError, setLookupError] = useState('');
+  const [draft, setDraft] = useState(readDraft);
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState('');
+  const draftRequest = useRef<{ text: string; id: string } | null>(null);
+  const railTrigger = useRef<HTMLElement | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const drawer = useRef<HTMLDialogElement>(null);
+  const drawerOpen = !!route.id || route.view !== 'overview';
+  const drawerHistory = useRef<
+    Array<{ route: Location; rail: boolean; trigger: HTMLElement | null }>
+  >([]);
+  const overviewScroll = useRef<HTMLDivElement>(null);
+  const detailScroll = useRef<HTMLDivElement>(null);
+  const listScroll = useRef<Partial<Record<List, number>>>({});
+  const focusDirection = useRef<string | undefined>(undefined);
   const stream = useRef<HTMLDivElement>(null);
-  const chatOpener = useRef<HTMLElement | null>(null);
-  const focusAfterClose = useRef(false);
-  const useComposerOnClose = useRef(false);
-  useLayoutEffect(() => {
-    if (panel || !focusAfterClose.current) return;
-    focusAfterClose.current = false;
-    const source = chatOpener.current;
-    const openDialog = document.querySelector<HTMLDialogElement>(
-      '.ed-rail-dialog[open]',
-    );
-    if (useComposerOnClose.current)
-      prompt.current?.focus({ preventScroll: true });
-    else if (
-      source?.isConnected &&
-      !source.closest('[hidden], dialog:not([open])') &&
-      (!openDialog || openDialog.contains(source))
-    )
-      source.focus({ preventScroll: true });
-    else
-      (
-        openDialog?.querySelector<HTMLButtonElement>('.er-close') ??
-        prompt.current
-      )?.focus({ preventScroll: true });
-    useComposerOnClose.current = false;
-  }, [panel]);
+  const textbox = useRef<HTMLTextAreaElement>(null);
   const nearBottom = useRef(true);
-  useLayoutEffect(() => {
-    try {
-      const node = stream.current;
-      const saved = sessionStorage.getItem('cx.employee.chat.scroll');
-      if (node && saved !== null) {
-        node.scrollTop = Number(saved) || 0;
-        nearBottom.current =
-          node.scrollHeight - node.clientHeight - node.scrollTop < 56;
-      }
-    } catch {
-      /* optional */
-    }
-  }, []);
-  const scrollToLatest = () =>
-    requestAnimationFrame(() => {
-      if (stream.current)
-        stream.current.scrollTop = stream.current.scrollHeight;
-    });
-  const lastMessage = state.messages.at(-1)?.id;
+  const restorePosition = useRef<number | null>(null);
   useEffect(() => {
-    if (nearBottom.current && lastMessage) scrollToLatest();
-  }, [lastMessage]);
+    const q = window.matchMedia('(min-width:1100px)');
+    const widthChanged = () => {
+      setWide(q.matches);
+      setShowRail(q.matches || !!initialRoute().id);
+    };
+    const changed = () => {
+      const next = initialRoute();
+      drawerHistory.current = [];
+      setRoute(next);
+      setManager(next.manage);
+      if (next.id || next.view !== 'overview') setShowRail(true);
+    };
+    q.addEventListener('change', widthChanged);
+    window.addEventListener('hashchange', changed);
+    return () => {
+      q.removeEventListener('change', widthChanged);
+      window.removeEventListener('hashchange', changed);
+    };
+  }, []);
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('cx.employee.composer.v2', draft);
+    } catch {
+      /* storage is optional */
+    }
+  }, [draft]);
   useLayoutEffect(() => {
-    if (picker && !pickerDialog.current?.open)
-      pickerDialog.current?.showModal();
-    if (!picker && pickerDialog.current?.open) pickerDialog.current.close();
-  }, [picker]);
-  function patch(changes: Partial<EmployeeState>) {
-    updateEmployee((prev) => ({ ...prev, ...changes }));
+    const node = dialog.current;
+    if (!node) return;
+    if (!wide && showRail && !node.open) node.showModal();
+    if ((wide || !showRail) && node.open) node.close();
+  }, [wide, showRail]);
+  useLayoutEffect(() => {
+    const el = drawer.current;
+    if (drawerOpen && el && !el.open) el.showModal();
+    return () => el?.close();
+  }, [drawerOpen, wide]);
+  const filtering = !!(query.trim() || source || from || to);
+  const archiveList = route.view === 'archive' || route.view === 'hik';
+  const params = new URLSearchParams({
+    source: route.view === 'hik' ? 'hiklink' : source,
+  });
+  if (route.view === 'archive') {
+    if (query.trim()) params.set('q', query.trim());
+    if (from) params.set('from', from);
+    if (to) params.set('to', to);
   }
-  function openPanel(id: EmployeePanel) {
-    chatOpener.current =
+  const archiveVersion =
+    String(state?.hikArchivedToday ?? 0) +
+    '/' +
+    String(state?.archivedCards?.length ?? 0);
+  const archived = useArchivePage(
+    params.toString(),
+    archiveList && !route.id && showRail,
+    archiveList && showRail,
+    archiveVersion,
+  );
+  const byId = useMemo(
+    () =>
+      new Map<string, EmployeeItemSummary>(
+        [...(state?.archivedCards ?? []), ...(state?.items ?? [])].map((i) => [
+          i.id,
+          i,
+        ]),
+      ),
+    [state],
+  );
+  const known = route.id
+    ? state?.items.find((i) => i.id === route.id)
+    : undefined;
+  useEffect(() => {
+    const id = route.id;
+    setLookupError('');
+    setLookup(undefined);
+    if (!id || known) return;
+    let current = true;
+    employeeApi<{ item: EmployeeItem }>('/items/' + encodeURIComponent(id))
+      .then(({ item }) => {
+        if (current) setLookup(item);
+      })
+      .catch((e) => {
+        if (current) setLookupError(errorText(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [route.id, known, retry]);
+  const item = known ?? (lookup?.id === route.id ? lookup : undefined);
+  function rememberTrigger() {
+    railTrigger.current =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    setReturnToDigest(false);
-    location.hash = employeeHash(id);
   }
-  function dismissPanel() {
-    focusAfterClose.current = true;
-    setReturnToDigest(false);
-    location.hash = employeeHash();
+  function show(view: List, id?: string) {
+    const area = drawerOpen ? detailScroll.current : overviewScroll.current;
+    if (!route.id && area) listScroll.current[route.view] = area.scrollTop;
+    drawerHistory.current.push({
+      route,
+      rail: showRail,
+      trigger:
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null,
+    });
+    focusDirection.current = 'heading';
+    rememberTrigger();
+    setRoute({ view, id });
+    setShowRail(true);
   }
-  function join(id: MatterId) {
-    useComposerOnClose.current = window.matchMedia(
-      '(max-width: 1099px)',
-    ).matches;
-    patch({ context: id });
-    requestAnimationFrame(() => prompt.current?.focus({ preventScroll: true }));
+  function openChatCard(id: string) {
+    const active = state?.items.find((i) => i.id === id);
+    if (active?.action && active.action !== 'track-payment') setActionId(id);
+    else if (
+      active &&
+      onOpenBusiness &&
+      (active.ref?.type === 'draft' || active.ref?.type === 'approval')
+    )
+      onOpenBusiness(active);
+    else show(active ? 'following' : 'archive', id);
   }
-  function apply(id: MatterId, text: string, token: string) {
-    return isFinanceId(id)
-      ? applyFinanceInstruction(id, text, token)
-      : applyHikInstruction(id, text, token, state.autoReply, state.hikDuty);
+  const actionItem = state?.items.find((i) => i.id === actionId);
+  function back() {
+    const previous = drawerHistory.current.pop();
+    focusDirection.current = route.id ?? 'heading';
+    setRoute(previous?.route ?? { view: 'overview' });
+    setShowRail(previous?.rail ?? wide);
+    if (previous?.trigger)
+      requestAnimationFrame(() => {
+        if (previous.trigger?.isConnected)
+          previous.trigger.focus({ preventScroll: true });
+      });
   }
-  useEffect(() => {
-    if (!job) return;
-    const timer = window.setTimeout(
-      () => {
-        const result = applyHikInstruction(
-          'report',
-          job.instruction,
-          job.token,
-          state.autoReply,
-          state.hikDuty,
-        );
-        const finished = turn('assistant', result, {
-          matter: 'report',
-          card: true,
-        });
-        updateEmployee((prev) =>
-          prev.reportJob?.token === job.token
-            ? {
-                ...prev,
-                reportJob: undefined,
-                messages: [...prev.messages, finished],
-              }
-            : prev,
-        );
-      },
-      Math.max(0, job.readyAt - Date.now()),
-    );
-    return () => window.clearTimeout(timer);
-  }, [job, state.autoReply, state.hikDuty]);
-  function send(event: FormEvent) {
-    event.preventDefault();
-    const text = state.draft.trim();
-    if (!text) return;
-    const user = turn('user', text);
-    let reply: MainTurn;
-    const changes: Partial<EmployeeState> = { draft: '' };
-    if (
-      /以后|今后|优先汇报/.test(text) &&
-      /优先|先汇报|先看/.test(text) &&
-      /报告|分析|报销/.test(text)
-    ) {
-      changes.priority = /报销/.test(text) ? 'expense' : 'report';
-      reply = turn(
-        'assistant',
-        '记下了，以后优先汇报' +
-          (changes.priority === 'expense' ? '差旅报销' : '分析报告') +
-          '。',
-      );
-    } else {
-      const decision = resolveInstruction(
-        text,
-        items,
-        refItem?.id,
-        state.financeDuty,
-      );
-      if (decision.kind === 'summary')
-        reply = turn(
-          'assistant',
-          items.map((item) => item.title + ' · ' + item.status).join('\n'),
-        );
-      else if (decision.kind === 'choose')
-        reply = turn('assistant', '你指的是哪一件工作？', {
-          choices: true,
-          request: text,
-          candidates: decision.ids,
-        });
-      else if (decision.kind === 'paused')
-        reply = turn(
-          'assistant',
-          '差旅与报销的主动提醒已暂停。需要办理时，可以直接交代我新建报销。',
-        );
-      else if (decision.kind === 'target' && decision.id === 'report' && job)
-        reply = turn(
-          'assistant',
-          '上一条分析指令正在处理，完成后我会把报告发在这里。',
-        );
-      else if (
-        decision.kind === 'target' &&
-        decision.id === 'report' &&
-        requestsReportGeneration(text)
-      ) {
-        changes.reportJob = {
-          token: user.id,
-          instruction: text,
-          readyAt: Date.now() + 2600,
-        };
-        reply = turn(
-          'assistant',
-          '收到，我来整理研发部 11 月的差旅明细，完成后把报告发给你。',
-        );
-      } else {
-        try {
-          const id =
-            decision.kind === 'create'
-              ? createFinanceMatter(
-                  decision.type,
-                  decision.destination,
-                  decision.event,
-                )
-              : decision.id;
-          const result = apply(id, text, user.id);
-          reply = turn(
-            'assistant',
-            (decision.kind === 'create'
-              ? '已新建' +
-                (decision.destination ?? '') +
-                (decision.type === 'expense' ? '报销' : '出差申请') +
-                '草稿。\n'
-              : '') + result,
-            { matter: id },
-          );
-        } catch {
-          reply = turn(
-            'assistant',
-            '这次草稿未保存，请检查浏览器可用空间后重试。',
-          );
-        }
+  function closeRail() {
+    const entry = drawerHistory.current[0];
+    drawerHistory.current = [];
+    setRoute({ view: 'overview' });
+    setShowRail(drawerOpen ? (entry?.rail ?? wide) : false);
+    requestAnimationFrame(() => {
+      const trigger = entry?.trigger ?? railTrigger.current;
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else textbox.current?.focus({ preventScroll: true });
+    });
+  }
+  function openRule(rule: EmployeeRule) {
+    setRuleId(rule.id);
+    setManager('rules');
+  }
+  useLayoutEffect(() => {
+    if (!showRail) return;
+    const area = drawerOpen ? detailScroll.current : overviewScroll.current;
+    if (area && !route.id) area.scrollTop = listScroll.current[route.view] ?? 0;
+    const target = focusDirection.current;
+    if (!target) return;
+    const row =
+      target !== 'heading' && area
+        ? Array.from(
+            area.querySelectorAll<HTMLButtonElement>('[data-item-id]'),
+          ).find((node) => node.dataset.itemId === target)
+        : null;
+    const heading =
+      document.querySelector<HTMLElement>('#ew-panel-title') ??
+      document.querySelector<HTMLElement>('.ew-profile .icon-btn');
+    (row ?? heading)?.focus({ preventScroll: true });
+    focusDirection.current = undefined;
+  }, [route, showRail]);
+  const lastMessage = state?.messages.at(-1)?.id;
+  useLayoutEffect(() => {
+    if (!lastMessage || !stream.current) return;
+    if (restorePosition.current === null) {
+      let stored: string | null = null;
+      try {
+        stored = sessionStorage.getItem('cx.employee.scroll.v2');
+      } catch {
+        /* optional */
       }
+      stream.current.scrollTop =
+        stored === null ? stream.current.scrollHeight : Number(stored);
+      restorePosition.current = stream.current.scrollTop;
+    } else if (nearBottom.current)
+      stream.current.scrollTop = stream.current.scrollHeight;
+  }, [lastMessage]);
+  async function send(e: FormEvent) {
+    e.preventDefault();
+    const text = draft.trim();
+    if (!text || sending) return;
+    if (draftRequest.current?.text !== text)
+      draftRequest.current = { text, id: crypto.randomUUID() };
+    setSending(true);
+    setSendError('');
+    try {
+      await employeeApi('/messages', {
+        text,
+        requestId: draftRequest.current.id,
+      });
+      draftRequest.current = null;
+      setDraft((s) => (s.trim() === text ? '' : s));
+      nearBottom.current = true;
+      await refreshEmployee();
+    } catch (cause) {
+      setSendError(errorText(cause));
+    } finally {
+      setSending(false);
+      textbox.current?.focus();
     }
-    nearBottom.current = true;
-    updateEmployee((prev) => ({
-      ...prev,
-      ...changes,
-      messages: [...prev.messages, user, reply],
-    }));
-    scrollToLatest();
   }
-  function pick(id: MatterId) {
-    if (picker && picker !== true && picker.request && !picker.resolved) {
-      const msg = picker;
-      const result = apply(id, msg.request!, msg.id);
-      const response = turn('assistant', result, { matter: id });
-      updateEmployee((prev) => ({
-        ...prev,
-        messages: [
-          ...prev.messages.map((m) =>
-            m.id === msg.id ? { ...m, resolved: true } : m,
-          ),
-          response,
-        ],
-      }));
-      scrollToLatest();
-    } else join(id);
-    setPicker(undefined);
+  async function retryJob(id: string) {
+    setSendError('');
+    try {
+      await employeeApi('/jobs/retry', { requestId: id });
+      await refreshEmployee();
+    } catch (cause) {
+      setSendError(errorText(cause));
+    }
   }
-  const renderDetail = (attach: () => void) =>
-    panel === 'auto-replies' ? (
-      <HikAutoReplies
-        records={records}
-        onOpen={(id) => {
-          setReturnToDigest(true);
-          location.hash = employeeHash(id);
+  const attention = (state?.items ?? [])
+    .filter((i) => i.status === 'attention')
+    .sort((a, b) => (a.priority ?? 1) - (b.priority ?? 1));
+  const following = (state?.items ?? []).filter((i) => i.status === 'active');
+  const hik = [
+    ...(state?.items ?? []).filter((i) => i.source === 'hiklink'),
+    ...archived.items,
+  ].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const list =
+    route.view === 'archive'
+      ? archived.items
+      : route.view === 'hik'
+        ? hik
+        : route.view === 'attention'
+          ? attention
+          : following;
+  function listRows(items: EmployeeItemSummary[], view: List) {
+    return items.map((i) => (
+      <ItemRow key={i.id} item={i} onClick={() => show(view, i.id)} />
+    ));
+  }
+  function group(
+    label: '待处理' | '正在跟进',
+    items: EmployeeItem[],
+    view: List,
+  ) {
+    return (
+      <section className="ew-group" aria-label={label}>
+        <div className="ew-section-head">
+          <h3>
+            {label} <span>{items.length}</span>
+          </h3>
+          {items.length > 0 && (
+            <button
+              type="button"
+              className="ew-link"
+              aria-label={'查看全部' + label}
+              onClick={() => show(view)}
+            >
+              查看全部
+            </button>
+          )}
+        </div>
+        {items.length ? (
+          listRows(items.slice(0, 3), view)
+        ) : (
+          <p className="ew-empty">
+            {label === '待处理' ? '暂无待处理事项' : '暂无正在跟进的事项'}
+          </p>
+        )}
+      </section>
+    );
+  }
+  const archiveToday = state?.hikArchivedToday ?? 0;
+  const overview = (
+    <>
+      <div className="ew-profile">
+        <div className="ew-profile-row">
+          <img src="/agent-assets/xiaozhi-employee.svg" alt="" />
+          <div>
+            <h2>你的小智</h2>
+            <p>吴侠的个人财务助理</p>
+          </div>
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="收起工作概览"
+            onClick={closeRail}
+          >
+            <Icon name="close" size={16} />
+          </button>
+        </div>
+        <Button
+          icon="settings"
+          onClick={() => {
+            setRuleId(undefined);
+            setManager('rules');
+          }}
+        >
+          管理小智
+        </Button>
+      </div>
+      <div className="ew-rail-scroll" ref={overviewScroll}>
+        {!state ? (
+          <p className="ew-empty" role="status">
+            {connectionError ? '工作记录暂不可用' : '正在读取工作记录…'}
+          </p>
+        ) : (
+          <>
+            {group('待处理', attention, 'attention')}
+            {group('正在跟进', following, 'following')}
+            <section className="ew-group">
+              <div className="ew-section-head">
+                <h3>HIKLINK 协作</h3>
+                <button
+                  type="button"
+                  className="ew-link"
+                  onClick={() => show('channel')}
+                >
+                  打开 HIKLINK <Icon name="chevron" size={14} />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="ew-summary-link"
+                onClick={() => show('hik')}
+              >
+                <img src="/agent-assets/hiklink-icon.png" alt="" />
+                <span>
+                  <strong>私聊协作记录</strong>
+                  <small>今日已办 {archiveToday} 件</small>
+                </span>
+                <Icon name="chevron" size={15} />
+              </button>
+            </section>
+            <button
+              type="button"
+              className="ew-archive-entry"
+              onClick={() => show('archive')}
+            >
+              <Icon name="folder" size={18} />
+              <span>已办归档</span>
+              <Icon name="chevron" size={15} />
+            </button>
+          </>
+        )}
+      </div>
+    </>
+  );
+  const panel = (
+    <>
+      <DetailPanelHeader
+        title={
+          route.id
+            ? item?.status === 'archived'
+              ? '归档详情'
+              : '事项详情'
+            : listTitles[route.view]
+        }
+        titleId="ew-panel-title"
+        onClose={closeRail}
+        back={{
+          label:
+            drawerHistory.current.at(-1)?.route.view === 'archive'
+              ? '返回归档列表'
+              : route.id &&
+                  drawerHistory.current.at(-1)?.route.view !== 'overview' &&
+                  drawerHistory.current.length
+                ? '返回事项列表'
+                : '返回' +
+                  listTitles[
+                    drawerHistory.current.at(-1)?.route.view ?? 'overview'
+                  ],
+          onClick: back,
         }}
       />
-    ) : (
-      selected &&
-      (isFinanceId(selected.id) ? (
-        <FinanceDetail id={selected.id} onDiscuss={attach} />
-      ) : (
-        <HikDetail
-          id={selected.id}
-          autoReply={state.autoReply}
-          autoAccept={state.hikDuty}
-          onDiscuss={attach}
-        />
-      ))
-    );
-  const railItems = items.filter((item) => !item.automatic);
-  const today = new Date().toLocaleDateString();
-  const todayCount = records.filter(
-    (r) => r.sentAt && new Date(r.sentAt).toLocaleDateString() === today,
-  ).length;
-  const ordered =
-    state.priority === 'report'
-      ? (['report', 'expense'] as const)
-      : (['expense', 'report'] as const);
-  return (
-    <section className="employee-space" aria-label="你的小智工作区">
-      <EmployeeShell
-        panel={panel}
-        renderDetail={renderDetail}
-        panelTitle={
-          panel === 'auto-replies'
-            ? 'HIKLINK 自动回复'
-            : (selected?.title ?? '工作详情')
-        }
-        items={railItems}
-        autoCount={records.length}
-        todayCount={todayCount}
-        onOpen={openPanel}
-        onDismiss={dismissPanel}
-        onJoin={join}
-        backToDigest={returnToDigest && panel !== 'auto-replies'}
-        onBack={() => {
-          if (returnToDigest) {
-            setReturnToDigest(false);
-            location.hash = employeeHash('auto-replies');
-          } else dismissPanel();
-        }}
-        onSettings={() => {
-          location.hash = employeeHash(panel, 'duties');
-        }}
+      <div
+        className="ew-rail-scroll ew-detail-scroll"
+        ref={detailScroll}
+        key={route.id ?? route.view}
       >
-        <header className="ed-header">
-          <h1>你的小智</h1>
-          <div className="ed-header-actions">
-            {!panel && <ContextHelp />}
-            <EmployeeDetailsButton />
+        {route.view === 'channel' ? (
+          <iframe
+            title="HIKLINK 私聊"
+            src="/hiklink.html"
+            className="ew-channel-frame"
+          />
+        ) : route.id ? (
+          item ? (
+            <EmployeeItemView
+              key={item.id + ':' + item.version}
+              item={item}
+              onOpenBusiness={onOpenBusiness}
+            />
+          ) : lookupError ? (
+            <p role="alert">
+              {lookupError}{' '}
+              <button
+                className="ew-link"
+                onClick={() => setRetry((s) => s + 1)}
+              >
+                重试
+              </button>
+            </p>
+          ) : (
+            <p role="status">正在读取事项…</p>
+          )
+        ) : (
+          <>
+            {route.view === 'archive' && (
+              <div className="ew-filter">
+                <label className="ew-search">
+                  <Icon name="search" size={16} />
+                  <input
+                    type="search"
+                    value={query}
+                    aria-label="搜索已办归档"
+                    placeholder="搜索已办归档"
+                    maxLength={500}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                </label>
+                <label>
+                  来源
+                  <select
+                    aria-label="筛选归档来源"
+                    value={source}
+                    onChange={(e) => setSource(e.target.value)}
+                  >
+                    <option value="">全部来源</option>
+                    {Object.entries(sourceNames).map(([key, name]) => (
+                      <option key={key} value={key}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <details>
+                  <summary>办结日期</summary>
+                  <div className="ew-dates">
+                    <label>
+                      起始日期
+                      <input
+                        type="date"
+                        value={from}
+                        max={to || undefined}
+                        onChange={(e) => setFrom(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      结束日期
+                      <input
+                        type="date"
+                        value={to}
+                        min={from || undefined}
+                        onChange={(e) => setTo(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                </details>
+              </div>
+            )}
+            {archiveList && archived.error ? (
+              <p role="alert">{archived.error} </p>
+            ) : archiveList && archived.busy && !list.length ? (
+              <p role="status">正在搜索…</p>
+            ) : list.length ? (
+              listRows(list, route.view)
+            ) : (
+              <p className="ew-empty">
+                {route.view === 'archive' && filtering
+                  ? '没有符合条件的归档'
+                  : '暂无记录'}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+      {!route.id && archiveList && (
+        <footer className="ew-drawer-footer">
+          {route.view === 'hik' && (
+            <button
+              type="button"
+              className="ew-external"
+              onClick={() => show('channel')}
+            >
+              打开 HIKLINK 私聊 <Icon name="chevron" size={14} />
+            </button>
+          )}
+
+          {archiveList && archived.offset < archived.total && (
+            <Button
+              variant="link"
+              disabled={archived.busy}
+              onClick={() => void archived.loadMore()}
+            >
+              {archived.busy ? '正在读取…' : '加载更多'}
+            </Button>
+          )}
+          {archiveList && !archived.busy && !archived.error && (
+            <button
+              type="button"
+              className="ew-link"
+              onClick={() => void archived.reload()}
+            >
+              刷新记录
+            </button>
+          )}
+          {archived.error && (
+            <button className="ew-link" onClick={() => void archived.reload()}>
+              重试
+            </button>
+          )}
+        </footer>
+      )}
+    </>
+  );
+  return (
+    <section
+      className={'ew-space' + (showRail && wide ? ' ew-with-rail' : '')}
+      aria-label="你的小智工作台"
+    >
+      <div className="ew-chat">
+        {!showRail && (
+          <div className="ew-top">
+            <Button
+              icon="layout"
+              onClick={() => {
+                rememberTrigger();
+                setShowRail(true);
+              }}
+            >
+              工作概览
+            </Button>
           </div>
-        </header>
+        )}
+        {connectionError && (
+          <div className="ew-connection" role="alert">
+            {connectionError}
+            <button className="ew-link" onClick={() => void refreshEmployee()}>
+              重新连接
+            </button>
+          </div>
+        )}
         <div
-          className="emp-stream"
+          className="ew-chat-stream"
           ref={stream}
           onScroll={(e) => {
-            const node = e.currentTarget;
+            const el = e.currentTarget;
             nearBottom.current =
-              node.scrollHeight - node.clientHeight - node.scrollTop < 56;
+              el.scrollHeight - el.clientHeight - el.scrollTop < 90;
             try {
               sessionStorage.setItem(
-                'cx.employee.chat.scroll',
-                String(node.scrollTop),
+                'cx.employee.scroll.v2',
+                String(el.scrollTop),
               );
             } catch {
               /* optional */
             }
           }}
         >
-          <div className="emp-stream-inner">
-            <div className="ed-dateline">12 月 3 日 · 示例会话</div>
-            {ordered.map((id) => {
-              const row = lookup(id)!;
-              const question =
-                id === 'report'
-                  ? '研发部 11 月的差旅分析，整理好了吗？'
-                  : '上海那次出差的报销，也帮我跟一下。';
-              const answer =
-                id === 'report' && row.status !== '待转交'
-                  ? '研发部 11 月共 ' +
-                    figures.trips +
-                    ' 笔差旅，合计 ' +
-                    figures.total.toLocaleString('zh-CN') +
-                    ' 元。' +
-                    row.summary
-                  : row.summary;
+          <div
+            className="ew-messages"
+            role="log"
+            aria-label="主会话消息"
+            aria-live="polite"
+          >
+            {!state && !connectionError && (
+              <p role="status">正在读取工作记录…</p>
+            )}
+            {state && !state.messages.length && (
+              <div className="ew-welcome">
+                <h2>有什么工作需要我跟进？</h2>
+              </div>
+            )}
+            {state?.messages.map((m, index) => {
+              const linked = m.itemId ? byId.get(m.itemId) : undefined;
+              const rule = m.ruleId
+                ? state.rules.find((r) => r.id === m.ruleId)
+                : undefined;
+              const date = new Date(m.at).toLocaleDateString('zh-CN', {
+                month: 'long',
+                day: 'numeric',
+              });
+              const showDate =
+                index === 0 ||
+                new Date(state.messages[index - 1]!.at).toDateString() !==
+                  new Date(m.at).toDateString();
               return (
-                <div className="ed-exchange" key={id}>
-                  <div className="ed-user-message">
-                    <p>{question}</p>
-                  </div>
-                  <div className="ed-answer">
-                    <p>{answer}</p>
-                    <MatterLink item={row} onOpen={openPanel} />
-                  </div>
+                <div key={m.id}>
+                  {showDate && <div className="ew-date">{date}</div>}
+                  <article
+                    className={'ew-message ' + m.role}
+                    aria-label={m.role === 'user' ? '我的消息' : '小智的消息'}
+                  >
+                    <div className="ew-message-body">
+                      <p>
+                        {m.role === 'assistant' && linked
+                          ? cardMessage(m.text, linked)
+                          : m.text}
+                      </p>
+                      {m.role === 'assistant' && m.itemId && (
+                        <ResultSummaryCard
+                          mark={
+                            linked ? (
+                              <ItemMark item={linked} />
+                            ) : (
+                              <ResultTypeIcon kind="report" />
+                            )
+                          }
+                          title={linked?.title ?? '关联事项'}
+                          subtitle={
+                            linked?.ref?.type === 'approval' &&
+                            linked.status === 'attention'
+                              ? '审批单据 · ' + linked.summary
+                              : (linked?.actionLabel ?? linked?.summary)
+                          }
+                          status={linked && itemStatusNames[linked.status]}
+                          tone={
+                            linked?.status === 'attention'
+                              ? 'amber'
+                              : linked?.status === 'archived'
+                                ? 'green'
+                                : 'blue'
+                          }
+                          onOpen={() => openChatCard(m.itemId!)}
+                        />
+                      )}
+                      {rule && (
+                        <ResultSummaryCard
+                          mark={<ResultTypeIcon kind="rule" />}
+                          title={rule.text}
+                          subtitle={rule.trigger}
+                          status={ruleStatusNames[rule.status]}
+                          onOpen={() => openRule(rule)}
+                        />
+                      )}
+                      {m.retryRequestId && (
+                        <Button
+                          variant="link"
+                          onClick={() => void retryJob(m.retryRequestId!)}
+                        >
+                          重新办理
+                        </Button>
+                      )}
+                    </div>
+                  </article>
                 </div>
               );
             })}
-            <div className="emp-main-turns" role="log" aria-label="主会话消息">
-              {state.messages.map((msg) => {
-                const row = lookup(msg.matter);
-                return (
-                  <div key={msg.id} className={'emp-main-turn ' + msg.role}>
-                    {msg.role === 'assistant' && <img src={mark} alt="小智" />}
-                    <div>
-                      <p>{msg.text}</p>
-                      {row && (
-                        <MatterLink
-                          item={row}
-                          onOpen={openPanel}
-                          card={msg.card}
-                        />
-                      )}
-                      {msg.autoSummary && (
-                        <button
-                          type="button"
-                          className="emp-text-action"
-                          onClick={() => openPanel('auto-replies')}
-                        >
-                          查看自动回复
-                          <Icon name="chevron" size={12} />
-                        </button>
-                      )}
-                      {msg.newApplication && (
-                        <a className="emp-text-action" href="#submission">
-                          前往智能提单
-                        </a>
-                      )}
-                      {msg.choices && !msg.resolved && (
-                        <button
-                          type="button"
-                          className="emp-text-action"
-                          onClick={() => setPicker(msg)}
-                        >
-                          选择事项
-                          <Icon name="chevron" size={12} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
           </div>
         </div>
-        <div className="emp-composer-wrap">
-          {refItem && (
-            <div className="emp-reference ref-chip">
-              <Icon name="link" size={13} />
-              <span>{refItem.title}</span>
-              <button
-                type="button"
-                className="ref-chip-remove"
-                aria-label="移除事项引用"
-                onClick={() => patch({ context: undefined })}
-              >
-                <Icon name="close" size={13} />
-              </button>
-            </div>
+        <div className="ew-composer-wrap">
+          {sendError && (
+            <p role="alert" className="ew-error">
+              {sendError}
+            </p>
           )}
-          <form className="emp-composer" onSubmit={send}>
-            <button
-              type="button"
-              className="ed-associate"
-              title="关联事项"
-              aria-label="关联事项"
-              onClick={() => setPicker(true)}
-            >
-              <Icon name="plus" size={20} />
-            </button>
+          <form className="ew-composer" onSubmit={send}>
             <textarea
-              ref={prompt}
+              ref={textbox}
               aria-label="给你的小智发消息"
               rows={1}
+              maxLength={8000}
               placeholder="给你的小智发消息…"
-              value={state.draft}
-              onChange={(e) => patch({ draft: e.target.value })}
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (
                   e.key === 'Enter' &&
@@ -578,70 +855,98 @@ export default function EmployeeWorkspace({
               }}
             />
             <button
-              className="send-button"
               type="submit"
-              aria-label="发送给小智"
-              disabled={!state.draft.trim()}
+              aria-label="发送"
+              className="send-button"
+              disabled={!state || !draft.trim() || sending}
             >
               <Icon name="up" size={18} />
             </button>
           </form>
         </div>
+      </div>
+      {wide ? (
+        showRail && (
+          <aside
+            className="ew-rail ew-floating"
+            aria-label="工作概览"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.defaultPrevented && !manager) {
+                e.stopPropagation();
+                closeRail();
+              }
+            }}
+          >
+            {overview}
+          </aside>
+        )
+      ) : (
         <dialog
-          ref={pickerDialog}
-          className="emp-index"
-          aria-labelledby="emp-index-title"
+          className="ew-rail ew-mobile-rail ew-floating"
+          aria-label="工作概览"
+          ref={dialog}
           onCancel={(e) => {
-            e.preventDefault();
-            setPicker(undefined);
+            if (e.target === e.currentTarget) {
+              e.preventDefault();
+              closeRail();
+            }
           }}
         >
-          <header>
-            <h2 id="emp-index-title">关联事项</h2>
+          {showRail && overview}
+        </dialog>
+      )}
+      {drawerOpen && (
+        <dialog
+          ref={drawer}
+          className="ew-rail ew-mobile-rail ew-detail-rail"
+          aria-label="工作详情"
+          onCancel={(e) => {
+            if (e.target === e.currentTarget) {
+              e.preventDefault();
+              closeRail();
+            }
+          }}
+        >
+          {panel}
+        </dialog>
+      )}
+      {actionId && (
+        <dialog
+          className="ew-action-dialog"
+          ref={actionDialog}
+          aria-labelledby="ew-action-title"
+          onClose={() => setActionId(undefined)}
+        >
+          <div className="ew-action-heading">
+            <h2 id="ew-action-title">
+              {actionItem?.actionLabel ?? '办理结果'}
+            </h2>
             <button
               className="icon-btn"
-              type="button"
-              aria-label="关闭事项列表"
-              onClick={() => setPicker(undefined)}
+              aria-label="关闭办理窗口"
+              onClick={() => actionDialog.current?.close()}
             >
-              <Icon name="close" size={17} />
+              <Icon name="close" size={18} />
             </button>
-          </header>
-          {items
-            .filter(
-              (i) =>
-                !picker ||
-                picker === true ||
-                !picker.candidates ||
-                picker.candidates.includes(i.id),
-            )
-            .map((i) => (
-              <button
-                type="button"
-                key={i.id}
-                className="emp-index-row"
-                onClick={() => pick(i.id)}
-              >
-                <EmployeeMatterMark id={i.id} />
-                <span className="emp-index-text">
-                  <strong>{i.title}</strong>
-                  <small>{i.source}</small>
-                </span>
-                <Badge tone={queueStatusTone(i)}>{i.status}</Badge>
-                <Icon name="chevron" size={15} />
-              </button>
-            ))}
+          </div>
+          {actionItem ? (
+            <EmployeeItemView
+              key={actionItem.id + ':' + actionItem.version}
+              item={actionItem}
+              actionOnly
+            />
+          ) : (
+            <p role="status">{byId.get(actionId)?.summary ?? '事项已办结。'}</p>
+          )}
         </dialog>
-      </EmployeeShell>
-      {settings && (
+      )}
+      {manager && (
         <EmployeeSettings
           state={state}
-          onChange={patch}
-          onClose={() => {
-            location.hash = employeeHash(panel);
-          }}
+          initialTab={manager}
+          initialRule={ruleId}
+          onClose={() => setManager(undefined)}
           onOpenConversation={onOpenConversation}
-          initialSection={settings}
         />
       )}
     </section>

@@ -274,7 +274,7 @@ function WorkDossier({
       )}
       <ReviewLayoutBody sample={{ doc, result }} note={state.notes?.[doc.id]} />
       <footer className="wi-footer">
-        <AddToChatButton onClick={() => w.discussAuditDocument(doc)} />
+        {!w.employeeWorkspace && <AddToChatButton onClick={() => w.discussAuditDocument(doc)} />}
         <a
           href={workDocumentHref(doc)}
           target="_blank"

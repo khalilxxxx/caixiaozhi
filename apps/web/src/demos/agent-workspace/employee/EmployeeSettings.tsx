@@ -1,249 +1,376 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ScheduledTasksPage } from '../ScheduledTasks';
-import { Icon } from '../ui';
-import type {
-  EmployeeState,
-  ManagementSection,
-  ReportPriority,
-} from './employee-model';
+import { Badge, Button, Icon } from '../ui';
+import {
+  employeeApi,
+  employeeTime,
+  errorText,
+  refreshEmployee,
+  ruleStatusNames,
+  type EmployeeRule,
+  type EmployeeSnapshot,
+} from './employee-service';
 import './employee-settings.css';
 
-const sections = [
-  { id: 'duties', label: '工作职责', icon: 'tasks' },
-  { id: 'schedules', label: '计划与触发', icon: 'clock' },
-  { id: 'memory', label: '记忆与偏好', icon: 'book' },
-  { id: 'connections', label: '连接与授权', icon: 'shield' },
+const tabs = [
+  { id: 'rules', title: '工作规则', icon: 'tasks' },
+  { id: 'contacts', title: '授权联系人', icon: 'shield' },
+  { id: 'schedules', title: '计划与触发', icon: 'clock' },
 ] as const;
-
-interface Props {
-  state: EmployeeState;
-  onChange: (patch: Partial<EmployeeState>) => void;
-  onClose: () => void;
-  onOpenConversation?: (id: string) => Promise<void>;
-  initialSection?: ManagementSection;
-}
-
-function Toggle({
-  label,
-  detail,
-  checked,
-  onChange,
-}: {
-  label: string;
-  detail: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  const id = useId();
-  return (
-    <div className="emg-row">
-      <div>
-        <strong id={id}>{label}</strong>
-        <p id={id + '-description'}>{detail}</p>
-      </div>
-      <button
-        type="button"
-        className="switch"
-        role="switch"
-        aria-checked={checked}
-        aria-labelledby={id}
-        aria-describedby={id + '-description'}
-        onClick={() => onChange(!checked)}
-      />
-    </div>
-  );
-}
-
+export type SettingsTab = (typeof tabs)[number]['id'];
+type Editor = { id?: string; version?: number; text: string; original: string };
 export default function EmployeeSettings({
   state,
-  onChange,
+  initialTab,
+  initialRule,
   onClose,
   onOpenConversation,
-  initialSection = 'duties',
-}: Props) {
-  const [section, setSection] = useState(initialSection);
+}: {
+  state: EmployeeSnapshot | null;
+  initialTab: SettingsTab;
+  initialRule?: string;
+  onClose: () => void;
+  onOpenConversation?: (id: string) => Promise<void>;
+}) {
+  const [tab, setTab] = useState(initialTab);
+  const [selected, setSelected] = useState<string | undefined>(initialRule);
+  const [localRule, setLocalRule] = useState<EmployeeRule>();
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
   const dialog = useRef<HTMLDialogElement>(null);
-  const body = useRef<HTMLDivElement>(null);
-  const title = useId();
-  const current = sections.find((item) => item.id === section)!;
+  const opener = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
-    const target = dialog.current!;
-    const opener = document.activeElement;
-    target.showModal();
+    const el = dialog.current!;
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    el.showModal();
     return () => {
-      target.close();
-      if (opener instanceof HTMLElement && opener.isConnected)
-        opener.focus({ preventScroll: true });
+      el.close();
+      opener.current?.focus({ preventScroll: true });
     };
   }, []);
-  useLayoutEffect(() => {
-    setSection(initialSection);
-  }, [initialSection]);
-  useLayoutEffect(() => {
-    body.current?.scrollTo({ top: 0 });
-  }, [section]);
+  const saved = state?.rules.find((rule) => rule.id === selected);
+  const rule =
+    localRule?.id === selected &&
+    localRule &&
+    localRule.version >= (saved?.version ?? 0)
+      ? localRule
+      : (saved?.pendingPreview ?? saved);
+  const dirty = editor && editor.text !== editor.original;
+  function leave(action: () => void) {
+    if (busy || (dirty && !window.confirm('放弃未保存的规则修改？'))) return;
+    setError('');
+    setEditor(null);
+    setLocalRule(undefined);
+    action();
+  }
+  async function mutate(action: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      await refreshEmployee();
+    } catch (cause) {
+      setError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function preview() {
+    if (!editor?.text.trim()) return;
+    await mutate(async () => {
+      const { rule: preview } = await employeeApi<{ rule: EmployeeRule }>(
+        '/rules/preview',
+        {
+          text: editor.text.trim(),
+          ruleId: editor.id,
+          version: editor.version,
+        },
+      );
+      setEditor(null);
+      setSelected(preview.id);
+      setLocalRule(preview);
+    });
+  }
+  async function changeRule(action: 'pause' | 'enable', target: EmployeeRule) {
+    await mutate(async () => {
+      const { rule: next } = await employeeApi<{ rule: EmployeeRule }>(
+        '/rules/' + encodeURIComponent(target.id) + '/action',
+        { action, version: target.version },
+      );
+      setLocalRule(next);
+    });
+  }
+  useEffect(() => {
+    if (initialRule) {
+      setSelected(initialRule);
+      setTab('rules');
+    }
+  }, [initialRule]);
   return (
     <dialog
-      className="emg-dialog"
       ref={dialog}
-      aria-labelledby={title}
+      className="emg-dialog ew-settings"
+      aria-label="管理小智"
       onCancel={(e) => {
-        if (e.target !== e.currentTarget) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target !== e.currentTarget) return;
-        const box = e.currentTarget.getBoundingClientRect();
-        if (
-          e.clientX < box.left ||
-          e.clientX > box.right ||
-          e.clientY < box.top ||
-          e.clientY > box.bottom
-        )
-          onClose();
+        if (e.target === e.currentTarget) {
+          e.preventDefault();
+          e.stopPropagation();
+          leave(onClose);
+        }
       }}
     >
       <header className="emg-header">
-        <h2 id={title}>管理小智</h2>
+        <h2>管理小智</h2>
         <button
           type="button"
           className="icon-btn"
           aria-label="关闭管理小智"
-          onClick={onClose}
+          onClick={() => leave(onClose)}
         >
-          <Icon name="close" size={18} />
+          <Icon name="close" />
         </button>
       </header>
       <div className="emg-layout">
         <nav className="emg-nav" aria-label="管理分类">
-          {sections.map((item) => (
+          {tabs.map((item) => (
             <button
-              type="button"
               key={item.id}
-              aria-current={item.id === section ? 'page' : undefined}
-              onClick={() => setSection(item.id)}
+              type="button"
+              aria-current={tab === item.id ? 'page' : undefined}
+              onClick={() =>
+                leave(() => {
+                  setTab(item.id);
+                  setSelected(undefined);
+                })
+              }
             >
               <Icon name={item.icon} size={17} />
-              <span>{item.label}</span>
+              <span>{item.title}</span>
             </button>
           ))}
         </nav>
-        <div className="emg-body" ref={body}>
-          <h3 className="emg-section-title">{current.label}</h3>
-          {section === 'duties' && (
+        <div className="emg-body">
+          <div className="ew-section-head">
+            <h3>{tabs.find((entry) => entry.id === tab)?.title}</h3>
+            {tab === 'rules' && (editor || selected) && (
+              <Button
+                variant="link"
+                onClick={() =>
+                  leave(() => {
+                    if (!editor) setSelected(undefined);
+                  })
+                }
+              >
+                {editor && selected ? '返回规则详情' : '返回规则列表'}
+              </Button>
+            )}
+          </div>
+          {error && (
+            <p role="alert" className="ew-error">
+              {error}
+            </p>
+          )}
+          {!state && tab !== 'schedules' && (
+            <p role="status">正在等待工作台连接…</p>
+          )}
+          {state && tab === 'contacts' && (
             <>
-              <Toggle
-                label="差旅与报销"
-                detail="主动提示已有的差旅申请、报销草稿和待补凭证。暂停后仍可继续办理已有草稿。"
-                checked={state.financeDuty}
-                onChange={(financeDuty) => onChange({ financeDuty })}
-              />
-              <Toggle
-                label="HIKLINK 消息协作"
-                detail="自动承接指定的私聊、群咨询和分析交办。暂停后仍可处理已承接的事项。"
-                checked={state.hikDuty}
-                onChange={(hikDuty) => onChange({ hikDuty })}
-              />
+              <p className="ew-note">
+                允许小智接收和处理以下联系人的 HIKLINK 私聊。
+              </p>
+              {state.contacts.map((c) => (
+                <div key={c.id} className="emg-row">
+                  <strong>{c.name}</strong>
+                  <button
+                    type="button"
+                    className="switch"
+                    role="switch"
+                    aria-label={c.name}
+                    aria-checked={c.enabled}
+                    disabled={busy}
+                    onClick={() =>
+                      void mutate(async () => {
+                        await employeeApi(
+                          '/contacts/' + encodeURIComponent(c.id),
+                          { enabled: !c.enabled },
+                        );
+                      })
+                    }
+                  />
+                </div>
+              ))}
+              {!state.contacts.length && (
+                <p className="ew-empty">暂无可授权联系人</p>
+              )}
             </>
           )}
-          {section === 'schedules' && (
-            <>
-              <ScheduledTasksPage
-                embedded
-                onOpenConversation={onOpenConversation}
-              />
-              <section className="emg-events">
-                <h4>本地事项触发</h4>
-                <dl className="emg-facts">
-                  <div>
-                    <dt>差旅草稿</dt>
-                    <dd>
-                      {state.financeDuty ? '提示已有草稿及待补凭证' : '职责已暂停'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>指定消息</dt>
-                    <dd>
-                      HIKLINK 样例会话 ·{' '}
-                      {state.hikDuty ? '按消息来源承接' : '职责已暂停'}
-                    </dd>
-                  </div>
+          {tab === 'schedules' && (
+            <ScheduledTasksPage
+              embedded
+              onOpenConversation={onOpenConversation}
+            />
+          )}
+          {state &&
+            tab === 'rules' &&
+            (editor ? (
+              <form
+                id="ew-rule-editor"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void preview();
+                }}
+              >
+                <label className="ew-field">
+                  工作规则内容
+                  <textarea
+                    autoFocus
+                    rows={4}
+                    maxLength={4000}
+                    value={editor.text}
+                    onChange={(e) =>
+                      setEditor({ ...editor, text: e.target.value })
+                    }
+                  />
+                </label>
+              </form>
+            ) : rule ? (
+              <div className="ew-rule-detail">
+                <div className="ew-section-head">
+                  <h4>{rule.text}</h4>
+                  <Badge tone={rule.status === 'enabled' ? 'green' : 'neutral'}>
+                    {ruleStatusNames[rule.status]}
+                  </Badge>
+                </div>
+                <dl className="ew-facts">
+                  {[
+                    ['触发条件', rule.trigger],
+                    ['适用范围', rule.scope],
+                    ['执行动作', rule.action],
+                    ['结果送达', rule.destination],
+                  ]
+                    .filter(([, v]) => v)
+                    .map(([k, v]) => (
+                      <div key={k}>
+                        <dt>{k}</dt>
+                        <dd>{v}</dd>
+                      </div>
+                    ))}
                 </dl>
-              </section>
-            </>
-          )}
-          {section === 'memory' && (
-            <>
-              <div className="emg-row">
-                <div>
-                  <label htmlFor={title + '-priority'}>优先汇报</label>
-                  <p>有多项更新时优先汇报的事项。</p>
-                </div>
-                <select
-                  id={title + '-priority'}
-                  value={state.priority}
-                  onChange={(e) =>
-                    onChange({ priority: e.target.value as ReportPriority })
-                  }
-                >
-                  <option value="report">分析报告</option>
-                  <option value="expense">差旅报销</option>
-                </select>
+
+                {(saved?.recentRuns?.length ?? 0) > 0 && (
+                  <section>
+                    <h4>最近运行</h4>
+                    <ol className="ew-history">
+                      {saved!.recentRuns!.map((run, i) => (
+                        <li key={i}>
+                          <time>{employeeTime(run.at)}</time>
+                          <p>{run.summary}</p>
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                )}
               </div>
-              <div className="emg-memory">
-                <label htmlFor={title + '-memory'}>工作备注</label>
-                <textarea
-                  id={title + '-memory'}
-                  rows={4}
-                  value={state.memory}
-                  onChange={(e) => onChange({ memory: e.target.value })}
-                  placeholder="记录常用信息或表达习惯"
-                  aria-describedby={title + '-memory-source'}
-                />
-                <small id={title + '-memory-source'}>
-                  来源：本人维护 · 保存在当前浏览器
-                </small>
+            ) : (
+              <div className="ew-rules">
+                {state.rules.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    className="ew-rule-row"
+                    onClick={() => {
+                      setSelected(r.id);
+                      setLocalRule(undefined);
+                      setError('');
+                    }}
+                  >
+                    <span className="ew-rule-glyph">
+                      <Icon
+                        name={r.kind === 'system' ? 'shield' : 'tasks'}
+                        size={18}
+                      />
+                    </span>
+                    <span>
+                      <strong>{r.text}</strong>
+                      <small>{r.action}</small>
+                    </span>
+                    <Badge tone={r.status === 'enabled' ? 'green' : 'neutral'}>
+                      {ruleStatusNames[r.status]}
+                    </Badge>
+                    <Icon name="chevron" size={15} />
+                  </button>
+                ))}
+                {!state.rules.length && (
+                  <p className="ew-empty">暂无工作规则</p>
+                )}
               </div>
-            </>
-          )}
-          {section === 'connections' && (
-            <>
-              <h4 className="emg-connection">
-                <img src="/agent-assets/hiklink-icon.png" width={22} height={22} alt="" />
-                HIKLINK <span>本地样例</span>
-              </h4>
-              <dl className="emg-facts">
-                <div>
-                  <dt>读取范围</dt>
-                  <dd>陈曦私聊、项目交付群、研发管理群中的样例消息</dd>
-                </div>
-                <div>
-                  <dt>自动承接</dt>
-                  <dd>
-                    {state.hikDuty
-                      ? '已启用。普通群消息由本人转交。'
-                      : '消息协作职责已暂停。'}
-                  </dd>
-                </div>
-                <div>
-                  <dt>模拟回传</dt>
-                  <dd>
-                    回复保存在本地原消息下。例外咨询、支付时间和分析报告须经本人核对。
-                  </dd>
-                </div>
-              </dl>
-              <Toggle
-                label="常见制度咨询自动回复"
-                detail="对已承接的常见制度咨询自动模拟回传。关闭后新回复逐条确认，已有待确认答复仍由你处理。"
-                checked={state.autoReply}
-                onChange={(autoReply) => onChange({ autoReply })}
-              />
-            </>
-          )}
+            ))}
         </div>
       </div>
+      {state && tab === 'rules' && (
+        <footer className="ew-drawer-footer">
+          {state && tab === 'rules' && !editor && !selected && (
+            <Button
+              icon="plus"
+              onClick={() => {
+                setEditor({ text: '', original: '' });
+                setError('');
+              }}
+            >
+              新增规则
+            </Button>
+          )}
+          {editor ? (
+            <Button
+              type="submit"
+              form="ew-rule-editor"
+              variant="primary"
+              disabled={busy || !editor.text.trim()}
+            >
+              {busy ? '正在预览…' : '预览规则'}
+            </Button>
+          ) : rule ? (
+            <div className="ew-detail-actions">
+              {rule.status === 'enabled' ? (
+                <Button
+                  disabled={busy}
+                  onClick={() => void changeRule('pause', rule)}
+                >
+                  暂停规则
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  disabled={busy}
+                  onClick={() => void changeRule('enable', rule)}
+                >
+                  确认启用
+                </Button>
+              )}
+              {rule.kind !== 'system' && (
+                <Button
+                  disabled={busy}
+                  onClick={() =>
+                    setEditor({
+                      id: rule.id,
+                      version: rule.version,
+                      text: rule.text,
+                      original: rule.text,
+                    })
+                  }
+                >
+                  编辑规则
+                </Button>
+              )}
+            </div>
+          ) : null}
+        </footer>
+      )}
     </dialog>
   );
 }

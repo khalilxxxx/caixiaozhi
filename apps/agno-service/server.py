@@ -26,6 +26,12 @@ from rule_catalog import demo_cases
 from expert_teams import TeamError, TeamRequest, is_team
 from file_service import save_file
 from reimbursement_routes import register_reimbursement_routes
+from employee_routes import register_employee_routes
+from employee_rules import default_rules
+from employee_service import EmployeeService
+from employee_work import EmployeeWork
+from hiklink_sim import HiklinkSource
+from hiklink_sim_routes import register_hiklink_sim_routes
 from scheduled_tasks import ScheduledTasks
 from scheduled_task_routes import register_scheduled_task_routes
 from translation_service import TranslationService, TranslationError
@@ -92,6 +98,10 @@ def create_app(store=None, rule_service=None):
     runtime = Runtime(store, business)
     scheduled_tasks = ScheduledTasks(store, business, runtime)
     translations = TranslationService(store)
+    hik_source = HiklinkSource(store)
+    employee_work = EmployeeWork(store, business, runtime)
+    employee_work.hik_source = hik_source
+    employee = EmployeeService(store, employee_work, hik_source, defaults=default_rules())
 
     @asynccontextmanager
     async def lifespan(app):
@@ -105,21 +115,25 @@ def create_app(store=None, rule_service=None):
                     logging.getLogger(__name__).warning('任务调度失败 (%s)', type(error).__name__)
                 await asyncio.sleep(15)
         scheduler_task = asyncio.create_task(schedules())
-        yield
-        scheduler_task.cancel()
+        employee_task = asyncio.create_task(employee.listen())
         try:
-            await scheduler_task
-        except asyncio.CancelledError:
-            pass
-        await scheduled_tasks.close()
-        for run_id in list(runtime.tasks):
-            await runtime.cancel(run_id)
+            yield
+        finally:
+            for task in (scheduler_task, employee_task):
+                task.cancel()
+            await asyncio.gather(scheduler_task, employee_task, return_exceptions=True)
+            await scheduled_tasks.close()
+            for run_id in list(runtime.tasks):
+                await runtime.cancel(run_id)
 
     app = FastAPI(title='财小智本地 Agno', version='0.1.0', lifespan=lifespan, docs_url='/api/local/docs', openapi_url='/api/local/openapi.json')
     app.state.store = store
     app.state.runtime = runtime
     app.state.translations = translations
     app.state.scheduled_tasks = scheduled_tasks
+    app.state.employee = employee
+    register_employee_routes(app, employee)
+    register_hiklink_sim_routes(app, hik_source)
     register_reimbursement_routes(app, runtime.reimbursements)
     register_scheduled_task_routes(app, scheduled_tasks)
     from skill_routes import register_skill_routes
@@ -443,8 +457,8 @@ def create_app(store=None, rule_service=None):
         return business.new_draft(payload.get('id', 'expense'))
 
     @app.get('/api/local/business/travel-applications')
-    async def travel_applications(query: str = ''):
-        return business.query_travel_applications(query)
+    async def travel_applications(query: str = '', draftId: str | None = None):
+        return business.query_travel_applications(query, draft_id=draftId)
 
     @app.post('/api/local/business/link-travel-application')
     async def link_travel_application(payload: dict):

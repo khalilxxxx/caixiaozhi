@@ -23,7 +23,7 @@ def load_config():
 
 def submission_context(draft, config=None):
     config = config if config is not None else load_config()
-    current = next((p for p in config['employees'] if p['id'] == config['currentEmployeeId']), None)
+    current = next((p for p in config['employees'] if p['id'] == draft.get('employeeOwner', config['currentEmployeeId'])), None)
     matches = [p for p in config['employees'] if p.get('name') == draft.get('applicant')]
     return deepcopy({'employee': matches[0] if len(matches) == 1 else None, 'currentEmployee': current,
                      'profileSource': config['profileSource'], 'routeSource': config['routeSource'],
@@ -117,6 +117,19 @@ def merge_draft_patch(previous, patch):
             normalized.append(item)
         result[collection] = normalized
     return result
+
+
+def complete_employee_draft_rows(draft):
+    """原生表单要求完整的行字段；待补的值保持为空。"""
+    patch = {key: draft[key] for key in ('legs', 'expenses') if draft.get(key)}
+    if not patch:
+        return draft
+    complete = merge_draft_patch(draft, patch)
+    for line in complete.get('expenses', []):
+        line.setdefault('files', [])
+        line.setdefault('attachments', [])
+        line.setdefault('generated', False)
+    return complete
 
 
 def _locations(draft):

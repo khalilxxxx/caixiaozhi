@@ -1344,7 +1344,7 @@ function TravelApplicationLink({ draft, error }: { draft: SubmissionDraft; error
       const result = await api<{
         items: ReimbursableApplication[];
         unavailableSources: string[];
-      }>(`/business/travel-applications?query=${term}`);
+      }>(`/business/travel-applications?query=${term}&draftId=${encodeURIComponent(draft.id)}`);
       setApplications(result.items);
       if (!result.items.length)
         setNotice(result.unavailableSources.length

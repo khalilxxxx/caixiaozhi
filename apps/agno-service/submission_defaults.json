@@ -3,7 +3,8 @@
   "profileSource": "员工档案（本地示例）",
   "currentEmployeeId": "local-linyue",
   "employees": [
-    {"id": "local-linyue", "name": "林悦", "department": "财务部", "paymentCompany": "华川科技", "baseCity": "杭州", "synthetic": true}
+    {"id": "local-linyue", "name": "林悦", "department": "财务部", "paymentCompany": "华川科技", "baseCity": "杭州", "synthetic": true},
+    {"id": "local-wuxia", "name": "吴侠", "department": "财务部", "paymentCompany": "华川科技", "baseCity": "杭州", "synthetic": true}
   ],
   "routeSource": "线路参考数据（本地示例，非实时）",
   "routes": [

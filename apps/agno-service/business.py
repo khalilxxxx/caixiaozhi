@@ -10,7 +10,7 @@ import re
 from pathlib import Path
 from uuid import uuid4
 from document_search import search_documents
-from submission_defaults import apply_submission_defaults, draft_snapshot_token, expand_agent_row_patch, merge_draft_patch, reimbursement_number, submission_context
+from submission_defaults import complete_employee_draft_rows, apply_submission_defaults, draft_snapshot_token, expand_agent_row_patch, merge_draft_patch, reimbursement_number, submission_context
 
 SOURCE = '本地模拟业务数据'
 DRAFT_IDS = ('travel', 'expense', 'personal')
@@ -318,7 +318,7 @@ class Business:
         return {'items': documents, 'count': len(documents), 'unavailableSources': unavailable, 'dataSource': SOURCE,
                 'cards': [card('documents', '单据进展', data=card_data, status=f'{len(documents)}张单据')]}
 
-    def query_work_inbox(self, scope='both'):
+    def query_work_inbox(self, scope='both', *, employee=None):
         """Read the signed-in approver queue and the employee's returned documents without running rules."""
         from work_decisions import WORK_APPROVER
         if scope not in ('both', 'approvals', 'returned'):
@@ -326,7 +326,7 @@ class Business:
         data = self.store.get_state()['data']
         source_states = data.get('documentSources', {}).get('states', {})
         unavailable = set()
-        employee = submission_context({})['currentEmployee']
+        employee = employee or submission_context({})['currentEmployee']
         approvals, returned, cards = [], [], []
         counts = {'attention': 0, 'unknown': 0, 'clear': 0}
         if scope in ('both', 'approvals'):
@@ -379,8 +379,8 @@ class Business:
         return {'approvals': approvals, 'returned': returned, 'reviewCounts': counts, 'unavailableSources': sorted(unavailable),
                 'dataSource': SOURCE, 'approverName': WORK_APPROVER, 'employeeName': (employee or {}).get('name'), 'cards': cards}
 
-    def _available_travel_applications(self, data):
-        employee = submission_context({})['currentEmployee']
+    def _available_travel_applications(self, data, employee=None):
+        employee = employee or submission_context({})['currentEmployee']
         documents = [doc for doc in data.get('documents', []) if doc.get('typeId') == 'travel_application']
         sources = {'travel'} | {doc.get('source', {}).get('id') for doc in documents}
         states = data.get('documentSources', {}).get('states', {})
@@ -411,10 +411,13 @@ class Business:
             })
         return employee, applications, unavailable
 
-    def query_travel_applications(self, query=''):
+    def query_travel_applications(self, query='', *, employee=None, draft_id=None):
         if not isinstance(query, str) or len(query) > 200:
             raise BusinessError('VALIDATION_ERROR', '请输入200字以内的差旅申请单号或关键词。')
-        _, applications, unavailable = self._available_travel_applications(self.store.get_state()['data'])
+        data = self.store.get_state()['data']
+        if draft_id:
+            employee = submission_context(self._draft(data, draft_id))['currentEmployee']
+        _, applications, unavailable = self._available_travel_applications(data, employee)
         query = query.strip().casefold()
         items = []
         for application in applications:
@@ -426,7 +429,7 @@ class Business:
         return {'items': items, 'count': len(items), 'unavailableSources': unavailable, 'dataSource': SOURCE}
 
     def _find_travel_application(self, data, draft, application_id):
-        employee, applications, _ = self._available_travel_applications(data)
+        employee, applications, _ = self._available_travel_applications(data, submission_context(draft)['currentEmployee'])
         if not employee or draft.get('applicant') != employee['name']:
             return None, employee
         matches = [app for app in applications if app['id'].casefold() == application_id.strip().casefold()]
@@ -502,13 +505,18 @@ class Business:
                 'expenseCategories':[c for c in data.get('expenseCategories',[]) if draft_type(self._draft(data, id)) in c['draftTypes']],
                 'legFields':LEG_FIELDS+['isReturn','isOvernight'],'activityFields':ACTIVITY_FIELDS}
 
-    def new_draft(self, id):
+    def new_draft(self, id, *, instance_id=None, employee=None, initial=None):
         def create(state):
             data = state['data']
             kind = draft_type(self._draft(data, id))
+            existing = data['submissions']['drafts'].get(instance_id)
+            if existing:
+                if existing.get('type') != kind or existing.get('employeeOwner') != (employee or {}).get('id'):
+                    raise BusinessError('IDEMPOTENCY_CONFLICT', '草稿标识已绑定其他任务。')
+                return self._draft_result(existing)
             # 身份由统一的本地档案补全，业务内容不从旧单或演示行程复制。
             draft = {
-                'id': kind + '-' + uuid4().hex, 'type': kind,
+                'id': instance_id or kind + '-' + uuid4().hex, 'type': kind,
                 'title': {'travel': '差旅申请', 'expense': '差旅报销', 'personal': '个人费用报销'}[kind],
                 **dict.fromkeys(('applicant', 'department', 'paymentCompany', 'travelType'), ''),
                 'purpose': '', 'legs': [], 'activities': [], 'activityMode': 'optional',
@@ -516,6 +524,13 @@ class Business:
                 'subsidyCents': None, 'materialIds': [], 'version': 1,
                 'savedAt': now(), 'status': 'draft',
             }
+            if employee:
+                draft.update(employeeOwner=employee['id'], applicant=employee['name'])
+            if initial:
+                draft.update({key: deepcopy(initial[key]) for key in ('title', 'purpose', 'legs', 'expenses',
+                              'applicationId', 'applicationLink', 'returnedDocumentId', 'returnedDocumentVersion') if key in initial})
+            if initial:
+                draft = complete_employee_draft_rows(draft)
             draft = apply_submission_defaults(draft, adopt_defaults=True)
             if kind in ('expense', 'personal'):
                 draft['documentNumber'] = reimbursement_number(data['submissions'])
@@ -803,6 +818,13 @@ class Business:
             # 相同原件中不同的已核对条目可以分别报销；换名重传仍按摘要拦截。
             duplicate_file = register_claim(file_id, material_id) or duplicate_file
         unique_files = {file_id for file_id, _ in current_claims}
+        if draft.get('returnedDocumentId'):
+            original = next((doc for doc in data.get('documents', []) if doc['id'] == draft['returnedDocumentId']), {})
+            if original.get('requiredSupplement') == 'attachment':
+                evidence = unique_files | {f['id'] for row in expenses for f in row.get('attachments', [])
+                                           if isinstance(f, dict) and f.get('id')}
+                if not any(self.store.get_file(file_id) for file_id in evidence):
+                    issue('files', '请按退回意见上传补充凭证。')
         if duplicate_file and any('receiptReadKey' in item or 'receiptPrefill' in item or item.get('reimbursementBatchId') for item in expenses):
             issue('expenses', '有发票已计入其他费用或已受理的报销单，请核对重复原件。')
         seeded = json.loads(Path(__file__).with_name('seed.json').read_text())['data']['materials']['files']
@@ -907,6 +929,15 @@ class Business:
                 raise BusinessError('VALIDATION_ERROR','单据尚未通过服务端检查。',{'check':check})
             created=now()
             business_id = draft.get('documentNumber') or f"LOCAL-{'TR' if draft_type(draft)=='travel' else 'BX'}-{datetime.now(timezone.utc):%Y%m%d}-{uuid4().hex[:8].upper()}"
+            returned_document = None
+            if draft.get('returnedDocumentId'):
+                returned_document = next((d for d in data.get('documents', []) if d['id'] == draft['returnedDocumentId']), None)
+                if (not returned_document or returned_document.get('status') != 'needs_action'
+                    or returned_document.get('version', 1) != draft.get('returnedDocumentVersion')
+                    or returned_document.get('applicantId') not in (None, draft.get('employeeOwner'))
+                    or [v['value'] for v in returned_document.get('details', []) if v['label'] == '申请人'] != [draft['applicant']]):
+                    raise BusinessError('VERSION_CONFLICT', '原退回单据已发生变化，请重新核对。')
+                business_id = returned_document['id']
             request_id='request-'+uuid4().hex
             receipt_id='receipt-'+uuid4().hex
             amount=draft_total(draft)
@@ -921,7 +952,17 @@ class Business:
             data['submissions']['checks'][id]=check
             draft['status']='awaiting_receipt'
             data.setdefault('receipts',{})[receipt_id]=receipt
-            data.setdefault('documents',[]).insert(0,document)
+            if returned_document is None:
+                data.setdefault('documents',[]).insert(0,document)
+            else:
+                completed_steps = [{**step, 'status': 'done' if step.get('status') == 'current' else step.get('status')}
+                                   for step in returned_document.get('steps', [])]
+                returned_document.update(status='processing', sourceStatus='已补件受理', phase='approval',
+                    phaseLabel='待本地审批', updatedAt=created, current={'label':'待本地审批','actors':[]},
+                    version=draft['returnedDocumentVersion'] + 1, steps=completed_steps + document['steps'],
+                    amount=document['amount'], amountCents=amount, expenses=deepcopy(draft['expenses']),
+                    files=deepcopy(draft['files']))
+                document = returned_document
             for task in state.get('tasks', []):
                 linked = any(ref.get('kind') == 'submission' and ref.get('id') == id for ref in task.get('refs', []))
                 linked = linked or any(c.get('kind') == 'submission' and c.get('id') == id for m in task.get('messages', []) for c in m.get('cards', []))

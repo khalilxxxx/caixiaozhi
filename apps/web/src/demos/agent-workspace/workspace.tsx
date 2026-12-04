@@ -24,6 +24,7 @@ export type PageId =
   | 'knowledge'
   | 'files';
 export interface PanelSpec {
+  employeeOnly?: boolean;
   kind: string;
   title: string;
   id?: string;
@@ -86,6 +87,7 @@ export interface WorkspaceState {
   activeTask: string | null;
 }
 export interface WorkspaceAPI {
+  employeeWorkspace?: boolean;
   state: WorkspaceState;
   refresh: () => Promise<void>;
   flush: () => Promise<void>;

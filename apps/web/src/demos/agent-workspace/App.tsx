@@ -14,6 +14,7 @@ import {
 } from './runtime-client';
 import './runtime.css';
 import './employee-entry.css';
+import { type EmployeeItem } from './employee/employee-service';
 import {
   rememberComposerDraft,
   readComposerDraft,
@@ -448,7 +449,7 @@ export default function App() {
       const task = savedState.tasks.find(
         (item) => item.id === savedState.activeTask,
       );
-      if (task) {
+      if (task && readPage() !== 'employee') {
         const next = continuedQuestionPanel(
           panelRef.current,
           continuationDraftId(task),
@@ -469,7 +470,8 @@ export default function App() {
     else url.searchParams.delete('review-document');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
     try {
-      sessionStorage.setItem('cx.agent.local.panel', JSON.stringify(panel));
+      if (page !== 'employee' && !panel?.employeeOnly)
+        sessionStorage.setItem('cx.agent.local.panel', JSON.stringify(panel));
     } catch {}
   }, [panel, page]);
   useEffect(() => {
@@ -491,7 +493,7 @@ export default function App() {
   useEffect(() => {
     const hash = () => {
       const next = readPage();
-      if (next === 'employee') setPanel(null);
+      setPanel(current => next === 'employee' || current?.employeeOnly ? null : current);
       setNotificationsOpen(false);
       setPage(next);
     };
@@ -598,7 +600,7 @@ export default function App() {
       const completed = stateRef.current.tasks.find(
         (task) => task.id === taskId,
       );
-      if (completed && stateRef.current.activeTask === taskId) {
+      if (completed && readPage() !== 'employee' && stateRef.current.activeTask === taskId) {
         const next = continuedQuestionPanel(
           panelRef.current,
           questionDraftId,
@@ -754,6 +756,7 @@ export default function App() {
   function navigate(next: PageId, hash: string = next) {
     if (next === 'skills' || next === 'light-apps') saveSkillDraftTarget(draftTaskId.current);
     else if (next !== 'home' && next !== 'chat') preserveHomeDraft();
+    if (next !== 'employee') setPanel(current => current?.employeeOnly ? null : current);
     setPage(next === 'schedules' ? 'employee' : next);
     setNotificationsOpen(false);
     setMobileOpen(false);
@@ -797,6 +800,17 @@ export default function App() {
       document.getElementById('workspace-main')?.focus({ preventScroll: true });
     });
   }
+  async function openEmployeeBusiness(item: EmployeeItem) {
+    if (item.status === 'archived' || !item.ref || item.ref.type === 'report') return;
+    const { type, id } = item.ref;
+    try {
+      await refresh();
+      if (readPage() === 'employee')
+        openPanel({ kind: type === 'draft' ? 'submission' : 'audit', id, title: item.title });
+    } catch (error) {
+      notify(error instanceof Error ? error.message : '暂时无法读取业务单据。');
+    }
+  }
   function openPanel(next: PanelSpec) {
     setNotificationsOpen(false);
     if (next.kind === 'tool') {
@@ -810,7 +824,7 @@ export default function App() {
     const trigger = document.activeElement;
     if (trigger instanceof HTMLElement && (!panelRef.current || (inlinePanel && !trigger.closest('.inline-detail'))))
       lastFocus.current = trigger;
-    setPanel(next);
+    setPanel(page === 'employee' ? { ...next, employeeOnly: true } : next);
     if (trigger?.matches('button:focus-visible, a:focus-visible')) {
       requestAnimationFrame(() => {
         document.querySelector<HTMLElement>('.inline-detail .panel-header h2')?.focus({ preventScroll: true });
@@ -1394,6 +1408,7 @@ export default function App() {
     }
   }
   const api: WorkspaceAPI = {
+    employeeWorkspace: page === 'employee',
     state,
     refresh,
     flush: flushWorkspace,
@@ -1560,7 +1575,7 @@ export default function App() {
       ) : panel.kind === 'audit' ? (
         <AuditPanel
           panel={panel}
-          fromInbox={page === 'todos'}
+          fromInbox={page === 'todos' || page === 'employee'}
         />
       ) : panel.kind === 'rule' ? (
         <RulesPanel panel={panel} />
@@ -1655,7 +1670,7 @@ export default function App() {
   const panelHeader = (
     <DetailPanelHeader
       title={skillReader ? '技能详情' : panel?.title ?? ''}
-      help={helpInPanelHeader}
+      help={page !== 'employee' && helpInPanelHeader}
       onClose={closePanel}
       caption={workDoc ? (
         <div className="rl-caption">
@@ -1741,6 +1756,7 @@ export default function App() {
             <img src="/agent-assets/xiaozhi-employee.svg" width={20} height={20} alt="" />
             <span>你的小智</span>
           </button>
+          <div className="employee-nav-divider" aria-hidden="true" />
           <div className="sidebar-scroll">
             <nav className="nav-group sidebar-apps" aria-label="应用导航">
               <div className="nav-group" role="group" aria-label="工作区">
@@ -1895,6 +1911,7 @@ export default function App() {
           {page === 'employee' ? (
             <Suspense fallback={<div className="runtime-loading" role="status">正在打开你的小智…</div>}>
               <EmployeeWorkspace
+                onOpenBusiness={openEmployeeBusiness}
                 onOpenConversation={async (id) => {
                   await flushWorkspace();
                   const snapshot = await readWorkspace();
@@ -2075,7 +2092,7 @@ export default function App() {
         )}
         <dialog
           ref={dialog}
-          className={`detail-dialog${skillReader ? ' skill-reader-dialog' : ''}${submissionSurface ? ' submission-dialog' : ''}${panel?.kind === 'report' ? ' report-dialog' : ''}${panel?.kind === 'analysis' ? ' analysis-dialog' : ''}${panel?.kind === 'translation' ? ' translation-dialog' : ''}${panel?.kind === 'governance' ? ' governance-dialog' : ''}`}
+          className={`detail-dialog${page === 'employee' ? ' employee-business-dialog' : ''}${skillReader ? ' skill-reader-dialog' : ''}${submissionSurface ? ' submission-dialog' : ''}${panel?.kind === 'report' ? ' report-dialog' : ''}${panel?.kind === 'analysis' ? ' analysis-dialog' : ''}${panel?.kind === 'translation' ? ' translation-dialog' : ''}${panel?.kind === 'governance' ? ' governance-dialog' : ''}`}
           aria-labelledby="panel-title"
           onCancel={(e) => {
             e.preventDefault();
@@ -2108,7 +2125,7 @@ export default function App() {
                 {renderedPanel}
               </div>
               {progressFooter}
-              {panel && panel.kind !== 'help' && !helpInPanelHeader && !isWorkDossier && (
+              {page !== 'employee' && panel && panel.kind !== 'help' && !helpInPanelHeader && !isWorkDossier && (
                 <ContextHelp
                   skillsContext={
                     page === 'skills' || page === 'light-apps' ||

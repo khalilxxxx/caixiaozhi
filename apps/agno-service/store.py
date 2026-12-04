@@ -8,7 +8,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 from rule_catalog import migrate_rules
 from rule_service import validate_semantic_rule
-from submission_defaults import apply_submission_defaults, merge_draft_patch, reimbursement_number
+from submission_defaults import complete_employee_draft_rows, apply_submission_defaults, merge_draft_patch, reimbursement_number
 from clarification_service import expire_questions, pending_question
 
 
@@ -401,6 +401,15 @@ class Store:
             changed = remove_invoice_verification(state.get('data', {}))
             changed = migrate_rules(state.get('data', {})) or changed
             changed = migrate_reimbursement_numbers(state.get('data', {})) or changed
+            submissions = state.get('data', {}).get('submissions', {})
+            for collection in ('drafts', 'edits'):
+                for draft_id, draft in list(submissions.get(collection, {}).items()):
+                    if draft.get('employeeOwner') and draft.get('status') == 'draft':
+                        complete = complete_employee_draft_rows(draft)
+                        if complete != draft:
+                            submissions[collection][draft_id] = complete
+                            submissions.get('checks', {}).pop(draft_id, None)
+                            changed = True
             if default_seed:
                 changed = migrate_travel_application_fixture(state.get('data', {}), seed.get('data', {})) or changed
                 changed = migrate_expense_progress_fixture(state.get('data', {}), seed.get('data', {})) or changed

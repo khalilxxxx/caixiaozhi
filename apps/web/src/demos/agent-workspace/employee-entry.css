@@ -66,15 +66,16 @@
   }
 }
 
-.agent-first .workspace-page[data-page='employee'] .help-trigger {
-  position: static;
-  inset: auto;
-  z-index: auto;
-  white-space: nowrap;
+.employee-nav-divider {
+  flex: none;
+  height: 1px;
+  margin: 6px 12px;
+  background: var(--enterprise-line, #e5e7e8);
 }
-
-.agent-first.sidebar-collapsed
-  .workspace-page[data-page='employee']
-  :is(.ed-header, .emp-header, .fin-top, .hik-header) {
-  padding-inline-start: 68px;
+.agent-first .employee-business-dialog {
+  width: min(545px, 100vw);
+  max-width: 100vw;
+}
+@media (max-width: 640px) {
+  .agent-first .employee-business-dialog { width: 100vw; }
 }
