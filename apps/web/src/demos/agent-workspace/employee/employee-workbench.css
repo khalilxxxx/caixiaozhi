@@ -95,7 +95,7 @@
   min-width: 0;
   max-width: min(87%, 640px);
 }
-.ew-message-body:has(.result-card) {
+.ew-message-body:has(.result-card, .ew-task-card) {
   width: min(87%, 540px);
 }
 .ew-message-body > p {
@@ -619,7 +619,7 @@ aside.ew-floating {
   .ew-message {
     gap: 5px;
   }
-  .ew-message-body:has(.result-card) {
+  .ew-message-body:has(.result-card, .ew-task-card) {
     width: calc(100% - 32px);
   }
   .ew-composer-wrap {
@@ -746,4 +746,95 @@ aside.ew-floating {
 }
 .ew-mobile-rail .ew-external {
   margin: 0 auto 0 0;
+}
+
+.ew-task-card {
+  margin-top: 8px;
+  border: 1px solid var(--enterprise-border, #dce1e5);
+  background: white;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ew-task-detail,
+.ew-row.ew-pending {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  text-align: left;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+.ew-task-detail {
+  gap: 7px;
+  padding: 14px 16px 11px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.ew-task-detail:hover {
+  background: var(--enterprise-subtle, #f6f7f8);
+}
+.ew-task-detail:focus-visible {
+  outline-offset: -3px;
+}
+.ew-task-heading,
+.ew-task-meta,
+.ew-task-meta > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ew-task-heading {
+  margin-bottom: 4px;
+}
+.ew-task-heading strong {
+  flex: 1;
+  font-size: 14px;
+}
+.ew-task-fact {
+  display: grid;
+  grid-template-columns: 4.5em 1fr;
+  gap: 8px;
+}
+.ew-task-fact,
+.ew-task-summary,
+.ew-row.ew-pending > span {
+  font-size: 13px;
+  line-height: 1.55;
+}
+.ew-task-fact > :first-child,
+.ew-task-meta,
+.ew-highlight {
+  color: var(--ew-muted);
+}
+.ew-task-meta {
+  justify-content: space-between;
+  margin-top: 5px;
+  font-size: 12px;
+}
+.ew-task-meta > span {
+  gap: 2px;
+  white-space: nowrap;
+}
+.ew-task-actions {
+  border-top: 1px solid var(--enterprise-border, #e5e7eb);
+  padding: 8px 16px;
+}
+.ew-task-actions button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ew-row.ew-pending {
+  gap: 4px;
+  padding: 10px 4px;
+}
+.ew-pending + .ew-pending {
+  border-top: 1px solid var(--enterprise-border, #e5e7eb);
+  border-radius: 0;
+}
+.ew-row.ew-pending > span {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }

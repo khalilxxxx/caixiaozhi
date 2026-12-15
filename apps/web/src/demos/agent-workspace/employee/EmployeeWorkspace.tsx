@@ -6,6 +6,7 @@ import {
   useState,
   type FormEvent,
 } from 'react';
+import { readWorkspace } from '../runtime-client';
 import { DetailPanelHeader } from '../DetailPanelHeader';
 import { Badge, Button, Icon } from '../ui';
 import { ResultSummaryCard, ResultTypeIcon } from '../ResultSummaryCard';
@@ -15,7 +16,6 @@ import {
   employeeApi,
   employeeTime,
   errorText,
-  itemStatusNames,
   refreshEmployee,
   ruleStatusNames,
   sourceNames,
@@ -26,6 +26,7 @@ import {
   type EmployeeSource,
 } from './employee-service';
 import { useArchivePage } from './employee-archive';
+import { EmployeeTaskCard, PendingRow } from './EmployeeTaskCard';
 import './employee-workbench.css';
 
 type List =
@@ -65,6 +66,18 @@ function initialRoute(): Location {
 }
 // 兼容已经保存的旧通知，仅补全助手的通用提示，不改写用户的对话。
 function cardMessage(text: string, item: EmployeeItemSummary) {
+  if (
+    item.action === 'reply' &&
+    text === item.summary &&
+    typeof item.origin?.question === 'string'
+  ) {
+    const sender = item.origin.senderName || '对方';
+    const prepared =
+      typeof item.result === 'object' && item.result.metrics
+        ? '报告已整理好'
+        : '答复已拟好';
+    return `${sender}在 HIKLINK 发来请求：“${item.origin.question}”。${prepared}，请核对后回复。`;
+  }
   if (text === '有一笔单据流转到你，需要你核对审批。')
     return '《' + item.title + '》已流转到你，请核对预审结果并审批。';
   if (
@@ -110,6 +123,8 @@ function ItemRow({
   item: EmployeeItemSummary;
   onClick: () => void;
 }) {
+  if (item.status === 'attention')
+    return <PendingRow item={item} onClick={onClick} />;
   return (
     <button
       className="ew-row"
@@ -140,6 +155,20 @@ export default function EmployeeWorkspace({
   onOpenConversation?: (id: string) => Promise<void>;
 }) {
   const { state, error: connectionError } = useEmployeeState();
+  // 私聊和应用事件可以在另一个页面创建或更新关联单据。
+  const linkedVersions = state?.items
+    .filter(
+      (item) => item.ref?.type === 'draft' || item.ref?.type === 'approval',
+    )
+    .map((item) => item.id + '/' + item.version)
+    .sort()
+    .join(',');
+  useEffect(() => {
+    if (linkedVersions)
+      void readWorkspace().catch(() => {
+        // 工作区连接状态会报告读取失败；事项本身的摘要仍可用。
+      });
+  }, [linkedVersions]);
   const [route, setRoute] = useState(initialRoute);
   const [manager, setManager] = useState<SettingsTab | undefined>(route.manage);
   const [ruleId, setRuleId] = useState<string>();
@@ -776,31 +805,18 @@ export default function EmployeeWorkspace({
                           ? cardMessage(m.text, linked)
                           : m.text}
                       </p>
-                      {m.role === 'assistant' && m.itemId && (
-                        <ResultSummaryCard
-                          mark={
-                            linked ? (
-                              <ItemMark item={linked} />
-                            ) : (
-                              <ResultTypeIcon kind="report" />
+                      {m.role === 'assistant' && linked && (
+                        <EmployeeTaskCard
+                          item={linked}
+                          onDetail={() =>
+                            show(
+                              linked.status === 'archived'
+                                ? 'archive'
+                                : 'overview',
+                              linked.id,
                             )
                           }
-                          title={linked?.title ?? '关联事项'}
-                          subtitle={
-                            linked?.ref?.type === 'approval' &&
-                            linked.status === 'attention'
-                              ? '审批单据 · ' + linked.summary
-                              : (linked?.actionLabel ?? linked?.summary)
-                          }
-                          status={linked && itemStatusNames[linked.status]}
-                          tone={
-                            linked?.status === 'attention'
-                              ? 'amber'
-                              : linked?.status === 'archived'
-                                ? 'green'
-                                : 'blue'
-                          }
-                          onOpen={() => openChatCard(m.itemId!)}
+                          onAction={() => openChatCard(linked.id)}
                         />
                       )}
                       {rule && (

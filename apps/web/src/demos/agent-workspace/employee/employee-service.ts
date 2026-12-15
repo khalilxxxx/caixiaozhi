@@ -27,6 +27,8 @@ export type EmployeeItemSummary = Pick<
   | 'status'
   | 'updatedAt'
   | 'summary'
+  | 'result'
+  | 'action'
   | 'actionLabel'
   | 'origin'
   | 'ref'

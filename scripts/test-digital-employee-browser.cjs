@@ -259,6 +259,7 @@ async function journey(context, origin) {
   expect(bounds.y + bounds.height).toBeLessThan(page.viewportSize().height);
   const overview = root.getByRole('complementary', { name: '工作概览' });
   const drawer = root.getByRole('dialog', { name: '工作详情' });
+  await expect(overview.locator('.ew-pending').first().locator('small')).toContainText(/\d/);
   await overview.locator('.ew-row').first().click();
   await exact(drawer, '返回工作概览').click();
   await expect(drawer).toHaveCount(0);
@@ -331,6 +332,7 @@ async function journey(context, origin) {
   await expect(
     root.getByRole('textbox', { name: '给你的小智发消息' }),
   ).toBeVisible({ timeout });
+  await expect(root.locator('.ew-task-card[data-item-id="' + review.id + '"] .ew-task-actions button').last()).toBeDisabled();
   await assertWidth(page, 390);
   await checkMobileDetails(page, root);
   await assertWidth(page, 390);
@@ -405,17 +407,20 @@ async function checkArchive(page, root, archived, question) {
 }
 
 async function confirmReply(page, root, review, answer) {
-  await root
-    .getByRole('log')
-    .getByRole('button')
-    .filter({ hasText: review.title })
-    .last()
-    .click();
+  const card = root.getByRole('log').locator('.ew-task-card[data-item-id="' + review.id + '"]').last();
+  await card.getByRole('button', { name: '查看明细：' + review.title }).click();
+  await expect(root.locator('.ew-item-detail')).toBeVisible();
+  await exact(root, '关闭详情').click();
+  await card.locator('.ew-task-actions button').click();
   const detail = root.getByRole('dialog', { name: '核对回复' });
   await detail.getByRole('textbox', { name: '回复内容' }).fill(answer);
   await exact(detail, '确认回复').click();
   await expect(root.getByRole('dialog')).toContainText('已回传', { timeout });
   await exact(root, '关闭办理窗口').click();
+  await expect(card.locator('.ew-task-actions button')).toBeDisabled();
+  await card.getByRole('button', { name: '查看明细：' + review.title }).click();
+  await expect(root.locator('.ew-item-detail')).toContainText(answer);
+  await exact(root, '关闭详情').click();
 }
 
 async function checkRule(page, root) {
@@ -494,12 +499,12 @@ async function checkMobileDetails(page, root) {
 }
 
 async function checkDraft(page, root, item) {
-  await root
-    .getByRole('log')
-    .getByRole('button')
-    .filter({ hasText: item.title })
-    .last()
-    .click();
+  const card = root.getByRole('log').locator('.ew-task-card[data-item-id="' + item.id + '"]').last();
+  await expect(card.locator('.ew-task-fact').filter({ hasText: '行程' })).toContainText('北京');
+  await card.getByRole('button', { name: '查看明细：' + item.title }).click();
+  await expect(root.locator('.ew-item-detail')).toBeVisible();
+  await exact(root, '关闭详情').click();
+  await card.locator('.ew-task-actions button').click();
   const detail = root.locator('.ew-item-detail');
   await expect(detail).toHaveCount(0);
   await page.getByRole('tab', { name: '单据概览' }).click({ timeout: 6000 });
